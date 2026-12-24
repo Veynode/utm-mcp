@@ -21,7 +21,7 @@ git clone https://github.com/Veynode/utm-mcp.git
 cd utm-mcp && bun install && bun run build
 ```
 
-**[Veynode](https://github.com/Veynode/next)**: Settings, MCP servers, +, and this as the command:
+**[Veynode](https://github.com/Veynode/veynode)**: Settings, MCP servers, +, and this as the command:
 
 ```text
 node /path/to/utm-mcp/dist/server/main.js
