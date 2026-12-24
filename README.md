@@ -1,0 +1,94 @@
+# UTM virtual machines
+
+An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows the [UTM](https://mac.getutm.app) virtual machines of your Mac beside a chat. See one, click and type in it, roll it back, and point out to the agent what you mean. The agent can use it too: it makes machines, runs commands, reads the screen and clicks by itself.
+
+The agent's part is [utm-mcp](https://github.com/RossNicholson/utm-mcp) by Ross Nicholson, which this App starts and passes on whole. This App adds the screen for you.
+
+## Install
+
+It needs a Mac, [Node.js](https://nodejs.org) 22 or newer, UTM 5.0.9 or newer, and utm-mcp:
+
+```bash
+brew install --cask utm
+brew trust rossnicholson/tap
+brew install rossnicholson/tap/utm-mcp
+```
+
+It is not on npm yet. Build it with [Bun](https://bun.sh):
+
+```bash
+git clone https://github.com/Veynode/utm-mcp.git
+cd utm-mcp && bun install && bun run build
+```
+
+**[Veynode](https://github.com/Veynode/next)**: Settings, MCP servers, +, and this as the command:
+
+```text
+node /path/to/utm-mcp/dist/server/main.js
+```
+
+**Claude Code**:
+
+```bash
+claude mcp add utm -- node /path/to/utm-mcp/dist/server/main.js
+```
+
+The first time macOS asks whether the program may control UTM. If it was refused: System Settings, Privacy & Security, Automation.
+
+Whatever stands after the command is for utm-mcp. `--protect "Work"` keeps a machine from being changed: it can only be looked at then, on the page too. `--read-only` does that for all, and `--vm`, `--allow-tools`, `--deny-tools` and `--max-wait` are in [its README](https://github.com/RossNicholson/utm-mcp#readme). `UTM_MCP` names the program if it is somewhere unusual.
+
+## What it does
+
+- **Machines**: every one that UTM has. One that is off can be started, also so that no change is kept once it is off again. UTM's own window stays hidden, for the screen is on the page: **Machine**, Show UTM's window brings it back.
+- **Screen**: live, as the machine draws it. Click, drag, hover, use the wheel, and type once it has the focus. ⌘ is Ctrl in the machine. The **Keys** menu has those that a browser keeps for itself, such as Ctrl + Alt + Delete.
+- **On a phone**: tap, hold for the right button, move one finger to scroll and two to zoom. Hold and then move to drag. **Type** brings up the keyboard.
+- **Snapshots**: take one, and roll back to it. A machine that runs is turned off for that where UTM asks for it, and started again.
+- **Screenshot**: saved on the desktop, or in the folder that `UTM_FILES` names.
+- **Pointer**: choose a text or a place on the screen, and the agent is told which.
+- **Pencil**: draw on the screen, and the agent is told where the picture is.
+
+An agent gets `show_vm`, which opens the App, all the tools of utm-mcp, and `act` for a machine with a live screen: many steps in one call (click a text or a place, move, drag, scroll, type, press, wait), and a screenshot of what came of them.
+
+## The live screen
+
+UTM gives no video to other programs, but QEMU, which runs the machine, can give its screen by VNC. So this App adds that to the additional QEMU arguments of a machine when it, or the agent, starts it. One that was started by UTM itself has to be started again for it, and the page asks you first. **Machine**, Shut down, with UTM's settings takes only that away again, until the next start from here.
+
+- **Any program on this Mac can see and use the machine while it runs.** The port is open on 127.0.0.1 only, never to the network, but it has no password: the QEMU in UTM is built without that. A machine with something in it that no other program may see is not for this App, or only with `--protect`.
+- The machine has no graphics acceleration meanwhile. QEMU cannot give both.
+- Machines of Apple's virtualization (macOS, and Linux where it was chosen) have no QEMU. They are shown in pictures, about five a second, and so is one that is protected or that has a system being installed.
+
+## How it works
+
+```
+page (sandboxed frame) ── MCP, through the host ──▶ server ── MCP ──▶ utm-mcp ──▶ UTM
+        └──────── WebSocket, 127.0.0.1 only ───────▶ server ── osascript ───────▶ UTM
+```
+
+- `src/server/`: `tools.ts` has the MCP tools, `utm.ts` talks to utm-mcp, `screens.ts` is the WebSocket, `camera.ts` takes the pictures, `hands.ts` clicks and types, `rfb.ts` and `smooth.ts` do both by VNC, `settings.ts` turns that on, `act.ts` has the steps of an agent, `unseen.ts` keeps UTM's window away, `helper.js` runs in `osascript` and has UTM do it, `codes.ts` knows the keys.
+- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the size, `screen.ts` the pictures, `update.ts` reads what VNC sends, `input.ts` pointer and fingers, `marks.ts` choosing and drawing.
+- `src/messages.ts`: what the two say to each other.
+
+A live screen sends what has changed, and nothing while nothing does. Any other is a row of screenshots: one after the other while something changes, one a second while nothing does, none while nobody looks. A page that is slow gets the newest and not those in between.
+
+The WebSocket takes a page only with a ticket that it got through its host, and each ticket once: any other page in a browser could reach the port too. On a phone or another computer the page cannot reach it, and the host carries the same with two tools that no agent sees, `hear` and `say`.
+
+## Limits
+
+- There is no sound.
+- A live screen shows about twenty changes a second, and a key is seen after some 30 ms. It is for apps, not for games. A photo that moves takes up to 1.5 MB a second.
+- In pictures UTM can click and press keys, and nothing else. Dragging and the wheel work in Windows only, through utm-mcp, and take a second or two each. Elsewhere scrolling presses Page Up and Page Down, which a terminal may take for something else. There is no hovering.
+- Typing is as on a US keyboard, about ten letters a second, and eighty on a live screen. If the machine has another layout, what a phone writes comes out differently. Other scripts can be written in Windows only.
+- A machine with a graphics accelerator can take a snapshot only while it is off. That is UTM's.
+- Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon. Not yet tried: Windows (also with a live screen), machines with macOS, other sizes of the screen, and the page on a real phone.
+
+## Development
+
+```bash
+bun install
+bun run check   # the types, the lint, the tests and the format
+bun src/main.ts # the server, as it is in src
+```
+
+## Licence
+
+[MIT](LICENSE). utm-mcp is a program of its own, under the MIT licence too, and is not part of this package. This is not made or endorsed by UTM or by Ross Nicholson.

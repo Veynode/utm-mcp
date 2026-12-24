@@ -1,0 +1,62 @@
+const one = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+const main = one("main");
+const room = one("#room");
+const screen = one("#screen");
+
+/** So much is left free around the screen. */
+const MARGIN = 12;
+/** The sizes that the magnifying glasses go through: 1 is a px for each pixel of the machine. */
+const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
+
+export type Zoom = "fit" | number;
+type Size = { width: number; height: number };
+type Place = { x: number; y: number };
+
+/** The machine's screen on the page, and how large it is there. */
+export class Device {
+  readonly #onZoom: (zoom: Zoom, scale: number) => void;
+  #size: Size = { width: 1, height: 1 };
+  scale = 1;
+  zoom: Zoom = "fit";
+
+  constructor(onZoom: (zoom: Zoom, scale: number) => void) {
+    this.#onZoom = onZoom;
+    new ResizeObserver(() => this.#fit()).observe(main);
+  }
+
+  show({ width, height }: Size): void {
+    this.#size = { width, height };
+    this.#fit();
+  }
+
+  set(zoom: Zoom | "in" | "out"): void {
+    if (zoom === "in") this.zoom = STEPS.find((step) => step > this.scale + 0.01) ?? STEPS.at(-1)!;
+    else if (zoom === "out") this.zoom = STEPS.findLast((step) => step < this.scale - 0.01) ?? STEPS[0]!;
+    else this.zoom = zoom;
+    this.#fit();
+  }
+
+  /** Two fingers: what was under the middle of them stays there. It gets no smaller than the room for it. */
+  pinch(scale: number, before: Place, after: Place): void {
+    const old = screen.getBoundingClientRect();
+    const across = (before.x - old.left) / this.scale;
+    const down = (before.y - old.top) / this.scale;
+    this.set(scale <= this.#largest() ? "fit" : Math.min(scale, STEPS.at(-1)!));
+    const { left, top } = screen.getBoundingClientRect();
+    main.scrollBy(left + across * this.scale - after.x, top + down * this.scale - after.y);
+  }
+
+  #largest(): number {
+    const { width, height } = this.#size;
+    const { clientWidth, clientHeight } = main;
+    return Math.max(0.1, Math.min((clientWidth - 2 * MARGIN) / width, (clientHeight - 2 * MARGIN) / height));
+  }
+
+  #fit(): void {
+    this.scale = this.zoom === "fit" ? this.#largest() : this.zoom;
+    const [width, height] = [this.#size.width * this.scale, this.#size.height * this.scale];
+    Object.assign(screen.style, { inset: `${MARGIN}px`, width: `${width}px`, height: `${height}px` });
+    Object.assign(room.style, { width: `${width + 2 * MARGIN}px`, height: `${height + 2 * MARGIN}px` });
+    this.#onZoom(this.zoom, this.scale);
+  }
+}

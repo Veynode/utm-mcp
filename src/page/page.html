@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>UTM</title>
+    <style>
+      /* style */
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav id="menus" aria-label="Virtual machine"></nav>
+      <div id="choices">
+        <button type="button" id="choice" aria-label="Virtual machine"></button>
+        <div id="zoom" role="group" aria-label="Zoom"></div>
+      </div>
+    </header>
+    <main>
+      <div id="room">
+        <div id="screen" hidden>
+          <canvas role="img" tabindex="0"></canvas>
+          <textarea
+            aria-label="Keys for the virtual machine"
+            tabindex="-1"
+            autocapitalize="none"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+          ></textarea>
+          <canvas id="drawing" hidden></canvas>
+          <div id="picked" hidden></div>
+          <div id="pressed"></div>
+        </div>
+        <span id="label" hidden></span>
+      </div>
+      <div id="words" role="status">
+        <p></p>
+        <div id="actions"></div>
+      </div>
+    </main>
+    <footer>
+      <div id="toast" role="status"></div>
+      <div id="tools" role="toolbar" aria-label="Tools"></div>
+    </footer>
+    <script type="module">
+      /* script */
+    </script>
+  </body>
+</html>
