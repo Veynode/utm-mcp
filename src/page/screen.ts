@@ -3,12 +3,15 @@ import { far } from "./far";
 import { type Hearer, near, type Way } from "./near";
 import { type Part, Updates } from "./update";
 
+/** What the machine draws its pointer with. */
+export type Cursor = { url: string; x: number; y: number; width: number; height: number };
+
 type Listener = {
   /** The first picture is there, or one of another size. */
   onPicture: () => void;
   onNews: (news: ToPage) => void;
-  /** The machine has another pointer now, as CSS has it. */
-  onCursor: (cursor: string) => void;
+  /** The machine has another pointer now. Undefined: it shows none. */
+  onCursor: (cursor: Cursor | undefined) => void;
   /** It has ended by itself. `isLost`: nobody said so, and it may be there again soon. */
   onEnd: (why: string, isLost: boolean) => void;
 };
@@ -106,10 +109,10 @@ export function watch(
   return { send: (message) => way.send(message), leave: () => stop.abort() };
 }
 
-function cursorOf({ x, y, width, height, pixels }: Extract<Part, { cursor: unknown }>["cursor"]): string {
-  if (width === 0 || height === 0) return "none";
+function cursorOf({ x, y, width, height, pixels }: Extract<Part, { cursor: unknown }>["cursor"]): Cursor | undefined {
+  if (width === 0 || height === 0) return undefined;
   const drawing = document.createElement("canvas");
   Object.assign(drawing, { width, height });
   drawing.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
-  return `url(${drawing.toDataURL()}) ${x} ${y}, default`;
+  return { url: drawing.toDataURL(), x, y, width, height };
 }

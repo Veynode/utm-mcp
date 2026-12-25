@@ -1,6 +1,5 @@
 import {
   type FromPage,
-  type Held,
   type Line,
   type Machine,
   type Machines,
@@ -13,13 +12,17 @@ import {
   type Watch,
 } from "../messages";
 import { quoted } from "../quoted";
-import { Device, type Zoom } from "./device";
+import { Device } from "./device";
 import { call, connect, note, notify } from "./host";
 import { type Icon, icon } from "./icons";
+import { Hand } from "./hand";
 import { listen, placeOf } from "./input";
 import { Drawing, lineAt } from "./marks";
 import { type Item, menu } from "./menu";
+import { Pad } from "./pad";
 import { isFar, type Watching, watch } from "./screen";
+import { recall, remember } from "./shortcuts";
+import { boxOf, buttonOf, openSheet } from "./sheet";
 import { holdAt, typing } from "./typing";
 
 const TOAST_MS = 5000;
@@ -62,21 +65,70 @@ let isLive = false;
 let cursor = "";
 
 const send = (message: FromPage | Blob) => watching?.send(message);
-const press = (key: string, ...held: Held[]) => send({ key, held });
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // What is shown
 
-const device = new Device(showZoom);
+const device = new Device();
 const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), canvas);
-listen(canvas, device, { send, isUsed: () => mode === "use", isLive: () => isLive, onClick: showPress });
-typing(field, send, () => {
-  root.toggleAttribute("data-typing", isTyping());
-  showTools();
+const hand = new Hand({
+  send,
+  isLive: () => isLive,
+  height: () => canvas.clientHeight,
+  onClick: (at) => !pad.isOn && showPress(at),
 });
+const pad = new Pad({ device, hand, send, isLive: () => isLive, shape: () => canvas.width / canvas.height });
+listen(canvas, device, hand, {
+  send: (message) => ("key" in message ? pad.type(message) : send(message)),
+  isUsed: () => mode === "use",
+  isLive: () => isLive,
+  isMac: () => pad.system === "mac",
+  isByPad: () => pad.isOn && mode === "use",
+  onPinch: (at) => pad.pinched(at),
+  onClick: showPress,
+});
+typing(
+  field,
+  (message) => pad.type(message),
+  () => {
+    root.toggleAttribute("data-typing", isTyping());
+    showTools();
+  },
+);
 const isTyping = () => document.activeElement === field;
 // It stays while something on the machine is touched, such as the next field.
 canvas.addEventListener("mousedown", (event) => isTyping() && event.preventDefault());
+
+// The touchpad
+
+const PAD = "utm.touchpad";
+/** On a phone the screen of a computer is too small for a finger. On a tablet it is not. */
+const narrow = matchMedia("(width < 600px)");
+/** What the person has chosen. Undefined: what goes with the size of the page. */
+let wantsPad = { on: true, off: false }[recall(PAD) ?? ""];
+/** Also on its side. The room for the page says less: a keyboard takes some of it. */
+const isPhone = Math.min(window.screen.width, window.screen.height) < 600;
+const isByPad = () => isTouched && (wantsPad ?? (isPhone || narrow.matches));
+
+function choosePad(wants: boolean): void {
+  wantsPad = wants;
+  remember(PAD, wants ? "on" : "off");
+  showPad();
+}
+
+/** It is there with a screen that somebody may use. */
+function showPad(): void {
+  const isOn = isByPad() && !screen.hidden && !chosen?.protected && !root.hasAttribute("data-inline");
+  one("#pad").inert = mode !== "use";
+  if (pad.isOn === isOn) return;
+  root.toggleAttribute("data-pad", isOn);
+  device.isWide = isOn;
+  pad.isOn = isOn;
+  showTools();
+}
+narrow.addEventListener("change", showPad);
+// Its room changes with the keyboard, and as the phone is turned.
+new ResizeObserver(() => pad.show()).observe(one("main"));
 
 function showPress({ x, y }: Point): void {
   const ring = one("#pressed");
@@ -105,6 +157,7 @@ function say(text: string, ...actions: Action[]): void {
       return button;
     }),
   );
+  showPad();
   showTools();
 }
 
@@ -117,10 +170,12 @@ function toast(text: string): void {
 
 function stop(): void {
   attempt++;
+  pad.leave();
   watching?.leave();
   watching = undefined;
   isLive = false;
   cursor = "";
+  pad.cursor(undefined);
   setMode("use");
 }
 
@@ -165,12 +220,16 @@ async function show(): Promise<void> {
         tries = 0;
         screen.hidden = false;
         words.hidden = true;
+        root.style.setProperty("--shape", `${canvas.width} / ${canvas.height}`);
+        showPad();
         device.show(canvas);
+        pad.show();
         showTools();
       },
       onNews: hear,
       onCursor: (next) => {
-        cursor = next;
+        cursor = next ? `url(${next.url}) ${next.x} ${next.y}, default` : "none";
+        pad.cursor(next);
         if (mode === "use") canvas.style.cursor = cursor;
       },
       onEnd: (why, isLost) => {
@@ -279,6 +338,9 @@ function hear(news: ToPage): void {
   if ("screen" in news) {
     isLive = news.screen === "live";
     if (news.screen === "restart") sayRestart();
+  } else if ("system" in news) {
+    pad.system = news.system;
+    pad.showKeys();
   } else if ("lines" in news) {
     const scale = scaleOf(canvas.width, canvas.height);
     const [across, high] = [canvas.width * scale, canvas.height * scale];
@@ -345,66 +407,52 @@ const row = (label: string, run: () => void, more: Partial<Exclude<Item, "line">
   disabled: !watching,
   ...more,
 });
-const menus: Record<string, () => Item[]> = {
-  Keys: () => [
-    row("Undo", () => press("KeyZ", "control")),
-    row("Copy", () => press("KeyC", "control")),
-    row("Paste", () => press("KeyV", "control")),
-    row("Select all", () => press("KeyA", "control")),
-    "line",
-    row("Escape", () => press("Escape")),
-    row("Tab", () => press("Tab")),
-    row("Windows key", () => press("MetaLeft")),
-    row("Next window", () => press("Tab", "alt")),
-    row("Close window", () => press("F4", "alt")),
-    row("Ctrl + Alt + Delete", () => press("Delete", "control", "alt")),
-  ],
-  Machine: () => [
-    row("Take a screenshot", () => send({ do: "screenshot" })),
-    row("Show UTM's window", () => void power("window")),
-    "line",
-    row("Shut down", () => void power("shut-down")),
-    row("Shut down, with UTM's settings", () => void power("undo"), { disabled: !isLive }),
-    row("Turn off…", () =>
+one("#more").append(icon("more"));
+menu(one<HTMLButtonElement>("#more"), () => [
+  // With a touchpad two fingers do that.
+  ...(pad.isOn
+    ? []
+    : [
+        row("Zoom in", () => device.set("in"), { stays: true }),
+        row("Zoom out", () => device.set("out"), { stays: true }),
+        row("Fit", () => device.set("fit")),
+        row("Actual size", () => device.set(1)),
+        "line" as const,
+      ]),
+  ...(isTouched && !chosen?.protected
+    ? [
+        row("Touchpad", () => choosePad(true), { checked: isByPad() }),
+        row("Touch the screen", () => choosePad(false), { checked: !isByPad() }),
+        "line" as const,
+      ]
+    : []),
+  row("Take a snapshot", () => void power("snapshot"), { disabled: !chosen }),
+  row("Roll back…", openSnapshots, { disabled: !snapshots?.length }),
+  "line",
+  row("Show UTM's window", () => void power("window")),
+  row("Shut down", () => void power("shut-down")),
+  row("Shut down, with UTM's settings", () => void power("undo"), { disabled: !isLive }),
+  row("Turn off…", () =>
+    ask(
+      `Turn ${chosen?.name} off as if its plug were pulled? What is not saved in it is lost.`,
+      "Turn off",
+      () => void power("power-off"),
+    ),
+  ),
+]);
+
+function openSnapshots(): void {
+  const rows = (snapshots ?? []).map(({ id, name }) =>
+    buttonOf(name, () => {
+      sheet.close();
       ask(
-        `Turn ${chosen?.name} off as if its plug were pulled? What is not saved in it is lost.`,
-        "Turn off",
-        () => void power("power-off"),
-      ),
-    ),
-  ],
-  Snapshots: () => [
-    row("Take a snapshot", () => void power("snapshot"), { disabled: !chosen }),
-    "line",
-    ...(snapshots === undefined || snapshots.length === 0
-      ? [row(snapshots ? "There are none yet" : "Looking for snapshots…", () => {}, { disabled: true })]
-      : []),
-    ...(snapshots ?? []).map(({ id, name }) =>
-      row(
-        name,
-        () =>
-          ask(
-            `Roll ${chosen?.name} back to “${name}”? What was done in it since then is lost.`,
-            "Roll back",
-            () => void power("roll-back", id),
-          ),
-        { disabled: !chosen, hint: "Roll back…" },
-      ),
-    ),
-  ],
-  View: () => [
-    row("Zoom in", () => device.set("in")),
-    row("Zoom out", () => device.set("out")),
-    row("Fit", () => device.set("fit")),
-    row("Actual size", () => device.set(1)),
-  ],
-};
-for (const [name, items] of Object.entries(menus)) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.append(name, icon("chevron", "chevron"));
-  one("#menus").append(button);
-  menu(button, items);
+        `Roll ${chosen?.name} back to “${name}”? What was done in it since then is lost.`,
+        "Roll back",
+        () => void power("roll-back", id),
+      );
+    }),
+  );
+  const sheet = openSheet("Roll back to", [boxOf("rows", rows)]);
 }
 showChoice();
 menu(choice, () =>
@@ -426,21 +474,15 @@ function toolOf(name: Icon, label: string, run: () => void): HTMLButtonElement {
   return button;
 }
 
-const zooms = {
-  out: toolOf("out", "Zoom out", () => device.set("out")),
-  fit: toolOf("fit", "Fit", () => device.set("fit")),
-  actual: toolOf("actual", "Actual size", () => device.set(1)),
-  in: toolOf("in", "Zoom in", () => device.set("in")),
-};
-one("#zoom").append(...Object.values(zooms));
-function showZoom(zoom: Zoom, scale: number): void {
-  zooms.fit.ariaPressed = String(zoom === "fit");
-  zooms.actual.ariaPressed = String(zoom === 1);
-  zooms.fit.title = `Fit (${Math.round(scale * 100)}%)`;
-}
-showZoom("fit", 1);
-
 // The row below
+
+const padTools = {
+  guide: toolOf("guide", "How to use", () => pad.openGuide()),
+  shortcuts: toolOf("shortcuts", "Shortcuts", () => pad.openShortcuts()),
+};
+const gap = () => Object.assign(document.createElement("span"), { className: "gap" });
+// Else a press would take the focus, and the keyboard would go.
+one("#tools").addEventListener("mousedown", (event) => pad.isOn && event.preventDefault());
 
 function showTools(): void {
   const wordy = (label: string, run: () => void) => {
@@ -468,12 +510,13 @@ function showTools(): void {
           wordy("Add to the chat", () => void giveDrawing()),
         ]
       : [
-          ...(isTouched ? [keys] : []),
+          ...(pad.isOn ? [] : isTouched ? [keys, padTools.shortcuts] : [padTools.shortcuts]),
           toolOf("camera", "Take a screenshot", () => send({ do: "screenshot" })),
           pointer,
           toolOf("pencil", "Draw on the screen for the chat", () => setMode("draw")),
+          ...(pad.isOn ? [gap(), pad.stick, padTools.guide, padTools.shortcuts, keys] : []),
         ];
-  for (const tool of tools) tool.disabled = screen.hidden === true;
+  for (const tool of tools) if (tool instanceof HTMLButtonElement) tool.disabled = screen.hidden === true;
   one("#tools").replaceChildren(...tools);
 }
 
@@ -487,6 +530,7 @@ function setMode(next: typeof mode): void {
   lines = [];
   if (mode === "draw") drawing.open();
   if (mode === "pick") read();
+  showPad();
   showTools();
 }
 
@@ -586,6 +630,7 @@ const ready = connect({
     for (const [name, value] of Object.entries(styles?.variables ?? {})) root.style.setProperty(name, value);
     if (safeAreaInsets?.bottom !== undefined) root.style.setProperty("--bottom", `${safeAreaInsets.bottom}px`);
     if (displayMode !== undefined) root.toggleAttribute("data-inline", displayMode === "inline");
+    showPad();
   },
   onResult: (told) => {
     opened = (told as Machines | undefined)?.shown;

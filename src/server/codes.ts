@@ -1,4 +1,5 @@
 import type { Held } from "../messages";
+import { keyOf } from "../written";
 
 /** The scan codes of a PC's keyboard (set 1), which UTM takes, by the names that browsers have for the keys. */
 const CODES: Record<string, number> = {
@@ -58,33 +59,8 @@ const HELD: Record<Held, number> = { control: 0x1d, shift: 0x2a, alt: 0x38, wind
 
 const RELEASED = 0x80;
 
-/** What a US keyboard writes with each key: without Shift, and with it. */
-const WRITTEN: Record<string, string> = {
-  Space: "  ",
-  Enter: "\n\n",
-  Tab: "\t\t",
-  Backspace: "\b\b",
-  Minus: "-_",
-  Equal: "=+",
-  BracketLeft: "[{",
-  BracketRight: "]}",
-  Semicolon: ";:",
-  Quote: "'\"",
-  Backquote: "`~",
-  Backslash: "\\|",
-  Comma: ",<",
-  Period: ".>",
-  Slash: "/?",
-};
-for (const [at, sign] of ")!@#$%^&*(".split("").entries()) WRITTEN[`Digit${at}`] = `${at}${sign}`;
-for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") WRITTEN[`Key${letter}`] = letter.toLowerCase() + letter;
-const KEYS = new Map(
-  Object.entries(WRITTEN).flatMap(([key, [plain, shifted]]) => [
-    [shifted!, { key, held: ["shift"] as Held[] }],
-    // Those that are the same with Shift need none.
-    [plain!, { key, held: [] as Held[] }],
-  ]),
-);
+/** One of those that are held, as it goes down or is let go. */
+export const codeOfHeld = (one: Held, isDown: boolean) => HELD[one] | (isDown ? 0 : RELEASED);
 
 export const isKey = (key: string) => Object.hasOwn(CODES, key);
 
@@ -96,6 +72,6 @@ export function codesOf(key: string, held: Held[] = []): number[] {
 
 /** The keys that write a text on a US keyboard. Undefined: one of its letters is on none. */
 export function codesFor(text: string): number[][] | undefined {
-  const keys = Array.from(text.replaceAll("\r\n", "\n")).map((letter) => KEYS.get(letter));
+  const keys = Array.from(text.replaceAll("\r\n", "\n")).map((letter) => keyOf(letter));
   return keys.every((key) => key !== undefined) ? keys.map(({ key, held }) => codesOf(key, held)) : undefined;
 }

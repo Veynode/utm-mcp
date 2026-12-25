@@ -23,6 +23,7 @@ import type { Ask } from "./helper";
 import { Rfb } from "./rfb";
 import { portOf, settingsOf } from "./settings";
 import { SmoothHands } from "./smooth";
+import { systemOf } from "./system";
 import type { Utm } from "./utm";
 
 /** So long a page has to connect. */
@@ -198,6 +199,12 @@ export class Screens {
     const port = settings && portOf(settings);
     const rfb = port === undefined ? undefined : await this.#connect(page, port);
     if (page.data.gone.signal.aborted) return rfb?.close();
+    // It is about the names of keys only, and no screen waits for it.
+    void systemOf(this.#utm, page.data.shown).then(
+      (system) => tell(page, { system }),
+      // Then it has the keys of most.
+      () => {},
+    );
     if (rfb) {
       tell(page, { screen: "live" });
       return this.#stream(page, rfb);
@@ -279,7 +286,8 @@ export class Screens {
       if ("pointer" in said && said.buttons !== 0 && !data.smooth.isExact()) return tell(page, { failed: ASTRAY });
       return data.smooth.hands.do(said, onFailed);
     }
-    if (!("pointer" in said || "wheel" in said)) hands.do(said satisfies Input, { signal: data.gone.signal, onFailed });
+    if (!("pointer" in said || "wheel" in said || "hold" in said))
+      hands.do(said satisfies Input, { signal: data.gone.signal, onFailed });
   }
 
   /** The text on the screen, which macOS finds in the picture. */

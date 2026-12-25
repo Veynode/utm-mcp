@@ -44,7 +44,7 @@ html[data-inline] :is(header, #tools) {
 }
 
 /* A phone's keyboard leaves little room for the screen. */
-html[data-typing] header {
+html[data-typing] body > header {
   display: none;
 }
 
@@ -75,36 +75,33 @@ svg {
   height: 16px;
 }
 
-header {
+body > header {
+  display: flex;
   flex: none;
-  padding: 0 8px 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
-#menus,
-#choices,
-#zoom {
-  display: flex;
-  align-items: center;
+#choice,
+#more {
+  height: 28px;
+  border-radius: 8px;
 }
 
-#menus {
-  height: 36px;
-}
-
-#choices {
-  height: 34px;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-#menus button,
 #choice {
   min-width: 0;
-  height: 28px;
   gap: 4px;
-  padding: 0 8px 0 12px;
-  border-radius: 8px;
+  padding: 0 8px;
+  font-weight: 500;
+}
+
+#more {
+  flex: none;
+  width: 32px;
 }
 
 #choice span {
@@ -120,38 +117,12 @@ header {
   font-size: 12px;
 }
 
-header svg.chevron {
+#choice svg {
   color: var(--quiet);
 }
 
-#zoom {
-  flex: none;
-}
-
-#zoom button {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-}
-
-/* A thin line between them. */
-#zoom button + button {
-  position: relative;
-  margin-left: 9px;
-}
-
-#zoom button + button::before {
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: -5px;
-  width: 1px;
-  background: var(--line);
-  content: "";
-}
-
-:is(#menus, #choices, #tools) button:not(:disabled):is(:hover, [aria-expanded="true"]),
-:is(#zoom, #tools) button[aria-pressed="true"] {
+:is(#choice, #more, #tools button):not(:disabled):is(:hover, [aria-expanded="true"]),
+#tools button[aria-pressed="true"] {
   background: var(--soft);
 }
 
@@ -247,6 +218,26 @@ main {
 
 #drawing {
   cursor: crosshair;
+}
+
+/* Its point is at the place: `pad.ts` moves the picture of it by so much. */
+#pointer {
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
+}
+
+#pointer > * {
+  display: block;
+  margin: -1px;
+}
+
+#pointer svg {
+  width: 20px;
+  height: 20px;
+}
+
+#pointer img {
+  margin: 0;
 }
 
 #picked {
@@ -379,16 +370,382 @@ html[data-inline] footer {
 }
 
 @media (pointer: coarse) {
-  #tools button,
-  #zoom button {
+  #tools button {
     min-width: 36px;
     height: 36px;
+  }
+
+  body > header {
+    height: 48px;
+  }
+
+  #choice,
+  #more {
+    height: 44px;
+  }
+
+  #more {
+    width: 44px;
   }
 
   [role="menu"] button,
   #words button {
     min-height: 44px;
   }
+}
+
+/* With a touchpad, on a phone: the screen above in its own shape, a row of tools, the pad, and a row of keys. */
+html:not([data-pad]) :is(#pad, #keys) {
+  display: none;
+}
+
+html[data-pad] main {
+  flex: none;
+  width: 100%;
+  max-height: 60%;
+  aspect-ratio: var(--shape, 16 / 10);
+  overflow: hidden;
+  background: #000;
+}
+
+html[data-pad] #screen {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-pad] footer {
+  padding: 4px 8px;
+}
+
+html[data-pad] #tools {
+  width: 100%;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+html[data-pad] #tools .gap {
+  flex: 1;
+}
+
+html[data-pad] #tools button {
+  width: 44px;
+  min-width: 40px;
+  height: 44px;
+  flex-shrink: 1;
+}
+
+html[data-pad] #tools button.words {
+  width: auto;
+  padding: 0 12px;
+}
+
+html[data-pad] #tools button svg {
+  width: 20px;
+  height: 20px;
+}
+
+#pad,
+#keys,
+#tools {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-pad] #tools #stick {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--soft);
+  touch-action: none;
+}
+
+#stick::before,
+#stick::after {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border: solid var(--quiet);
+  border-width: 1.5px 0 0 1.5px;
+  content: "";
+  rotate: 45deg;
+}
+
+#stick::before {
+  top: 3px;
+}
+
+#stick::after {
+  bottom: 3px;
+  rotate: 225deg;
+}
+
+#stick span {
+  z-index: 1;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--back);
+  transition: translate 0.15s;
+}
+
+html[data-pad] #tools #stick svg {
+  width: 16px;
+  height: 16px;
+}
+
+#pad {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(var(--soft), color-mix(in srgb, var(--soft), var(--text) 6%));
+  color: var(--quiet);
+  container-type: size;
+  font-size: 12px;
+  touch-action: none;
+}
+
+#pad[inert] {
+  opacity: 0.4;
+}
+
+#pad span {
+  position: absolute;
+  top: 12px;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+
+#pad button {
+  position: absolute;
+  bottom: 0;
+  width: 50%;
+  height: 64px;
+  touch-action: none;
+}
+
+#pad button:active {
+  background: color-mix(in srgb, transparent, var(--text) 8%);
+}
+
+#left {
+  left: 0;
+}
+
+#right {
+  right: 0;
+}
+
+#right::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+
+/* Above a keyboard there is room for the fingers only. */
+@container (height < 150px) {
+  #pad :is(span, button) {
+    display: none;
+  }
+}
+
+#keys {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 8px 8px max(8px, var(--bottom, 0px));
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+#keys button,
+.pairs button,
+.caps button,
+.rows button {
+  height: 40px;
+  border-radius: 9px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+#keys button {
+  flex: none;
+  min-width: 44px;
+  padding: 0 12px;
+}
+
+:is(#keys, .pairs, .caps, .rows) button:active {
+  background: var(--line);
+}
+
+#keys button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--back);
+}
+
+#keys .recent {
+  color: var(--quiet);
+}
+
+/* On its side there is room for the pad beside the screen. */
+@media (width >= 600px) {
+  html[data-pad] body {
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(300px, 36%);
+  }
+
+  html[data-pad] :is(body > header, #keys) {
+    grid-column: 1 / -1;
+  }
+
+  html[data-pad] main {
+    grid-row: 2 / 4;
+    grid-column: 1;
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+
+  html[data-pad] footer {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  #pad {
+    grid-row: 3;
+    grid-column: 2;
+  }
+}
+
+dialog {
+  width: min(520px, 100%);
+  max-width: none;
+  max-height: min(85%, 640px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-lg, 16px);
+  background: var(--back);
+  color: var(--text);
+}
+
+dialog:focus {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+@media (width < 600px) {
+  dialog {
+    margin-bottom: 0;
+    border-width: 1px 0 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+dialog > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 6px 16px;
+  border: 0;
+  background: var(--back);
+}
+
+dialog > header button {
+  width: 44px;
+  height: 44px;
+}
+
+dialog h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+dialog h3 {
+  margin: 14px 0 6px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+dialog .inside {
+  padding: 0 16px max(16px, var(--bottom, 0px));
+}
+
+dialog h3:first-child {
+  margin-top: 0;
+}
+
+.pairs,
+.caps,
+.rows {
+  display: grid;
+  gap: 6px;
+}
+
+.pairs {
+  grid-template-columns: 1fr 1fr;
+}
+
+.caps {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.pairs button {
+  min-width: 0;
+  justify-content: space-between;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.rows button {
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.pairs small {
+  flex: none;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 20px;
+}
+
+dd {
+  color: var(--quiet);
+  text-align: right;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -39,9 +39,10 @@ Whatever stands after the command is for utm-mcp. `--protect "Work"` keeps a mac
 
 ## What it does
 
-- **Machines**: every one that UTM has. One that is off can be started, also so that no change is kept once it is off again. UTM's own window stays hidden, for the screen is on the page: **Machine**, Show UTM's window brings it back.
-- **Screen**: live, as the machine draws it. Click, drag, hover, use the wheel, and type once it has the focus. ⌘ is Ctrl in the machine. The **Keys** menu has those that a browser keeps for itself, such as Ctrl + Alt + Delete.
-- **On a phone**: tap, hold for the right button, move one finger to scroll and two to zoom. Hold and then move to drag. **Type** brings up the keyboard.
+- **Machines**: every one that UTM has. One that is off can be started, also so that no change is kept once it is off again. UTM's own window stays hidden, for the screen is on the page: **⋯**, Show UTM's window brings it back.
+- **Screen**: live, as the machine draws it. Click, drag, hover, use the wheel, and type once it has the focus. ⌘ is Ctrl in the machine. In one with macOS it stays ⌘. ⌘ below the screen opens the shortcuts, also those that a browser keeps for itself, such as Ctrl + Alt + Delete, with the keys that the machine's own system has for them.
+- **On a phone**: a touchpad below the screen. One finger moves the pointer, a tap clicks, two fingers scroll, and a tap with two is the right button. To drag, tap and then hold and move, or hold **Click** and move. Two fingers on the screen zoom, and the view goes with the pointer. The stick scrolls for as long as it is held. ⌘ opens the shortcuts here too, and the row at the foot has the keys that a phone has not: Ctrl, Alt, Shift and Super stay down for the next key or click. ⓘ says all this there too.
+- **On a tablet**: tap, hold for the right button, move one finger to scroll and two to zoom. Hold and then move to drag. **Type** brings up the keyboard. **⋯** changes between this and the touchpad, on a phone too.
 - **Snapshots**: take one, and roll back to it. A machine that runs is turned off for that where UTM asks for it, and started again.
 - **Screenshot**: saved on the desktop, or in the folder that `UTM_FILES` names.
 - **Pointer**: choose a text or a place on the screen, and the agent is told which.
@@ -51,7 +52,7 @@ An agent gets `show_vm`, which opens the App, all the tools of utm-mcp, and `act
 
 ## The live screen
 
-UTM gives no video to other programs, but QEMU, which runs the machine, can give its screen by VNC. So this App adds that to the additional QEMU arguments of a machine when it, or the agent, starts it. One that was started by UTM itself has to be started again for it, and the page asks you first. **Machine**, Shut down, with UTM's settings takes only that away again, until the next start from here.
+UTM gives no video to other programs, but QEMU, which runs the machine, can give its screen by VNC. So this App adds that to the additional QEMU arguments of a machine when it, or the agent, starts it. One that was started by UTM itself has to be started again for it, and the page asks you first. **⋯**, Shut down, with UTM's settings takes only that away again, until the next start from here.
 
 - **Any program on this Mac can see and use the machine while it runs.** The port is open on 127.0.0.1 only, never to the network, but it has no password: the QEMU in UTM is built without that. A machine with something in it that no other program may see is not for this App, or only with `--protect`.
 - The machine has no graphics acceleration meanwhile. QEMU cannot give both.
@@ -65,7 +66,7 @@ page (sandboxed frame) ── MCP, through the host ──▶ server ── MCP 
 ```
 
 - `src/server/`: `tools.ts` has the MCP tools, `utm.ts` talks to utm-mcp, `screens.ts` is the WebSocket, `camera.ts` takes the pictures, `hands.ts` clicks and types, `rfb.ts` and `smooth.ts` do both by VNC, `settings.ts` turns that on, `act.ts` has the steps of an agent, `unseen.ts` keeps UTM's window away, `helper.js` runs in `osascript` and has UTM do it, `codes.ts` knows the keys.
-- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the size, `screen.ts` the pictures, `update.ts` reads what VNC sends, `input.ts` pointer and fingers, `marks.ts` choosing and drawing.
+- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the size, `screen.ts` the pictures, `update.ts` reads what VNC sends, `input.ts` pointer and fingers on the screen, `pad.ts` the touchpad and the keys of a phone, `gestures.ts` what fingers mean there, `hand.ts` tells the machine of both, `shortcuts.ts` has the shortcuts of each system, `marks.ts` choosing and drawing.
 - `src/messages.ts`: what the two say to each other.
 
 A live screen sends what has changed, and nothing while nothing does. Any other is a row of screenshots: one after the other while something changes, one a second while nothing does, none while nobody looks. A page that is slow gets the newest and not those in between.
@@ -79,7 +80,7 @@ The WebSocket takes a page only with a ticket that it got through its host, and 
 - In pictures UTM can click and press keys, and nothing else. Dragging and the wheel work in Windows only, through utm-mcp, and take a second or two each. Elsewhere scrolling presses Page Up and Page Down, which a terminal may take for something else. There is no hovering.
 - Typing is as on a US keyboard, about ten letters a second, and eighty on a live screen. If the machine has another layout, what a phone writes comes out differently. Other scripts can be written in Windows only.
 - A machine with a graphics accelerator can take a snapshot only while it is off. That is UTM's.
-- Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon. Not yet tried: Windows (also with a live screen), machines with macOS, other sizes of the screen, and the page on a real phone.
+- Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon, and the page in the simulator of an iPhone. Not yet tried: Windows (also with a live screen), machines with macOS, other sizes of the screen, and the page on a real phone.
 
 ## Development
 

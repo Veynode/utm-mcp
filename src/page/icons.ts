@@ -2,21 +2,19 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Command,
   createElement,
+  Ellipsis,
   type IconNode,
+  Info,
   Keyboard,
+  Mouse,
   MousePointer2,
   Pencil,
   Trash2,
   Undo2,
-  ZoomIn,
-  ZoomOut,
+  X,
 } from "lucide";
-
-const LENS: IconNode = [
-  ["circle", { cx: 11, cy: 11, r: 8 }],
-  ["path", { d: "m21 21-4.3-4.3" }],
-];
 
 const icons = {
   camera: Camera,
@@ -25,13 +23,15 @@ const icons = {
   keyboard: Keyboard,
   pointer: MousePointer2,
   pencil: Pencil,
+  mouse: Mouse,
+  guide: Info,
+  shortcuts: Command,
+  close: X,
   clear: Trash2,
   undo: Undo2,
-  in: ZoomIn,
-  out: ZoomOut,
-  // Lucide has none for these.
-  fit: [...LENS, ["path", { d: "M7.5 9.5v-2h2M12.5 7.5h2v2M14.5 12.5v2h-2M9.5 14.5h-2v-2" }]],
-  actual: [...LENS, ["path", { d: "m9.7 8.8 1.5-1v6.4" }]],
+  more: Ellipsis,
+  // Its point is where the pointer is.
+  arrow: [["path", { d: "M1 1v17l4.2-4 2.6 6.2 3-1.3-2.6-6H14z", fill: "#000", stroke: "#fff" }]],
 } satisfies Record<string, IconNode>;
 
 export type Icon = keyof typeof icons;

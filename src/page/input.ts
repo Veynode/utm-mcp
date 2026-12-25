@@ -1,5 +1,6 @@
 import type { Button, FromPage, Point } from "../messages";
 import type { Device } from "./device";
+import type { Hand } from "./hand";
 import { messageOf } from "./keys";
 
 /** A line of a wheel that counts in those, in px. */
@@ -8,15 +9,6 @@ const LINE = 16;
 const STEADY = { mouse: 4, touch: 10 };
 /** A finger that stays for so long is the right button. */
 const LONG_MS = 500;
-/** What is scrolled within this goes together. The machine needs longer for each. */
-const SCROLL_MS = 200;
-/** A notch of the wheel is so many px. */
-const NOTCH = 40;
-/** So long a tap holds the button: an app may not see one that is shorter. */
-const TAP_MS = 40;
-
-/** As `MouseEvent.buttons` has them. */
-const BUTTONS: Record<Button, number> = { left: 1, right: 2, middle: 4 };
 
 const within = (part: number) => Math.min(1, Math.max(0, part));
 
@@ -30,6 +22,10 @@ type Listener = {
   send: (message: FromPage) => void;
   isUsed: () => boolean;
   isLive: () => boolean;
+  isMac: () => boolean;
+  /** Fingers have a touchpad for all but two on the screen, which magnify it. */
+  isByPad: () => boolean;
+  onPinch: (at: Point) => void;
   onClick: (at: Point) => void;
 };
 type Place = { x: number; y: number };
@@ -41,55 +37,20 @@ const apart = ([a, b]: Place[]) => Math.hypot(a!.x - b!.x, a!.y - b!.y);
  * and a finger that stays before it moves drags. Else UTM is told only what became of it: clicks, drags, a wheel and
  * the keys. A finger that moves scrolls, and two change what of the screen is seen. While it is not `isUsed` only those two do anything.
  */
-export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed, isLive, onClick }: Listener): void {
-  const click = (at: Point, button: Button) => {
-    onClick(at);
-    if (!isLive()) return send({ click: at, button });
-    send({ pointer: at, buttons: 0 });
-    send({ pointer: at, buttons: BUTTONS[button] });
-    setTimeout(() => send({ pointer: at, buttons: 0 }), TAP_MS);
-  };
-
-  /** Where the pointer went last. The screen shows no more than one place for each of its own pictures. */
-  let moved: { pointer: Point; buttons: number } | undefined;
-  const point = (pointer: Point, buttons: number) => {
-    if (!moved) requestAnimationFrame(pointNow);
-    moved = { pointer, buttons };
-  };
-  const pointNow = () => {
-    if (moved) send(moved);
-    moved = undefined;
-  };
-
-  let scrolled: { at: Point; down: number } | undefined;
-  let waiting: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => {
-    waiting = undefined;
-    if (isLive()) return turn();
-    if (scrolled && scrolled.down !== 0)
-      send({ scroll: scrolled.at, down: Math.max(-100, Math.min(100, scrolled.down)) });
-    scrolled = undefined;
-  };
-  /** Whole notches only: what is left of one stays for the next time. */
-  const turn = () => {
-    if (!scrolled) return;
-    const down = Math.trunc((scrolled.down * canvas.clientHeight) / NOTCH);
-    if (down === 0) return;
-    send({ wheel: scrolled.at, down: Math.max(-20, Math.min(20, down)) });
-    scrolled.down -= (down * NOTCH) / canvas.clientHeight;
-  };
-  /** `down`: in px of the page. */
-  const scroll = (at: Point, down: number) => {
-    scrolled = { at: isLive() ? at : (scrolled?.at ?? at), down: (scrolled?.down ?? 0) + down / canvas.clientHeight };
-    waiting ??= setTimeout(flush, isLive() ? 16 : SCROLL_MS);
-  };
-
+export function listen(
+  canvas: HTMLCanvasElement,
+  device: Device,
+  hand: Hand,
+  { send, isUsed, isLive, isMac, isByPad, onPinch, onClick }: Listener,
+): void {
   /** Where each finger is, by the browser's number for it. */
   const fingers = new Map<number, Place>();
   /** What is done with one pointer. Undefined: nothing, or it has become something else. */
   let press:
     | { id: number; begin: Place; at: Point; button: Button; isFinger: boolean; isMoving: boolean; isLong: boolean }
     | undefined;
+  /** By the touchpad, what was between the two as they came down is what the screen shows. */
+  let pinch: { at: Point; apart: number; scale: number } | undefined;
   let long: ReturnType<typeof setTimeout> | undefined;
   const forget = () => {
     clearTimeout(long);
@@ -102,17 +63,26 @@ export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed
     if (event.buttons === 0) isTurned = false;
     else if (event.type === "pointerdown" && event.button === 0) isTurned = event.ctrlKey;
     const buttons = isTurned ? 2 : event.buttons & 7;
-    if (event.type === "pointermove") return point(placeOf(canvas, event), buttons);
-    moved = undefined;
-    send({ pointer: placeOf(canvas, event), buttons });
+    if (event.type === "pointermove") return hand.point(placeOf(canvas, event), buttons);
+    hand.press(placeOf(canvas, event), buttons);
   };
 
   canvas.addEventListener("pointerdown", (event) => {
     const isFinger = event.pointerType === "touch";
     const begin = { x: event.clientX, y: event.clientY };
+    // The end of one may never have been told.
+    if (isFinger && event.isPrimary) fingers.clear();
     if (isFinger) fingers.set(event.pointerId, begin);
     canvas.setPointerCapture(event.pointerId);
-    if (press || fingers.size > 1 || !isUsed()) return forget();
+    if (press || fingers.size > 1 || !isUsed()) {
+      if (fingers.size === 2 && isByPad()) {
+        const both = [...fingers.values()];
+        const { x: clientX, y: clientY } = middleOf(both);
+        pinch = { at: placeOf(canvas, { clientX, clientY }), apart: Math.max(1, apart(both)), scale: device.scale };
+      }
+      return forget();
+    }
+    if (isFinger && isByPad()) return;
     if (isLive() && !isFinger) {
       canvas.focus({ preventScroll: true });
       return hold(event);
@@ -126,7 +96,7 @@ export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed
       long = setTimeout(() => {
         if (!press || !isLive()) {
           forget();
-          return click(at, "right");
+          return hand.click(at, "right");
         }
         // It may still begin to drag.
         press.isLong = true;
@@ -141,6 +111,10 @@ export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed
       const before = [...fingers.values()];
       fingers.set(event.pointerId, now);
       const after = [...fingers.values()];
+      if (pinch) {
+        device.magnify((pinch.scale * apart(after)) / pinch.apart);
+        return onPinch(pinch.at);
+      }
       device.pinch((device.scale * apart(after)) / Math.max(1, apart(before)), middleOf(before), middleOf(after));
       return;
     }
@@ -152,24 +126,24 @@ export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed
     if (press.isLong && !press.isMoving) send({ pointer: press.at, buttons: 1 });
     press.isMoving = true;
     clearTimeout(long);
-    if (press.isLong) return point(placeOf(canvas, event), 1);
+    if (press.isLong) return hand.point(placeOf(canvas, event), 1);
     // What is under the finger goes with it.
-    if (press.isFinger && last) scroll(press.at, last.y - now.y);
+    if (press.isFinger && last) hand.scroll(press.at, last.y - now.y);
   });
 
   canvas.addEventListener("pointerup", (event) => {
+    pinch = undefined;
     // One that was pressed is let go, whatever is used by now.
     if (!fingers.delete(event.pointerId) && isLive()) return hold(event);
     if (press?.id !== event.pointerId) return;
     const { at, button, isFinger, isMoving, isLong } = press;
     forget();
-    if (!isMoving) click(at, isLong ? "right" : button);
-    else if (isLong) {
-      moved = undefined;
-      send({ pointer: placeOf(canvas, event), buttons: 0 });
-    } else if (!isFinger && button === "left") send({ drag: at, to: placeOf(canvas, event) });
+    if (!isMoving) hand.click(at, isLong ? "right" : button);
+    else if (isLong) hand.press(placeOf(canvas, event), 0);
+    else if (!isFinger && button === "left") send({ drag: at, to: placeOf(canvas, event) });
   });
   canvas.addEventListener("pointercancel", (event) => {
+    pinch = undefined;
     fingers.delete(event.pointerId);
     if (press?.isLong && press.isMoving) send({ pointer: press.at, buttons: 0 });
     if (press?.id === event.pointerId) forget();
@@ -183,13 +157,13 @@ export function listen(canvas: HTMLCanvasElement, device: Device, { send, isUsed
       if (event.ctrlKey) return;
       event.preventDefault();
       if (isUsed())
-        scroll(placeOf(canvas, event), event.deltaY * (event.deltaMode === event.DOM_DELTA_LINE ? LINE : 1));
+        hand.scroll(placeOf(canvas, event), event.deltaY * (event.deltaMode === event.DOM_DELTA_LINE ? LINE : 1));
     },
     { passive: false },
   );
 
   canvas.addEventListener("keydown", (event) => {
-    const message = isUsed() ? messageOf(event) : undefined;
+    const message = isUsed() ? messageOf(event, isMac()) : undefined;
     if (!message) return;
     event.preventDefault();
     send(message);

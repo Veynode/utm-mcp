@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { FromPage, Point } from "../messages";
-import { codesFor, codesOf } from "./codes";
+import type { FromPage, Held, Point } from "../messages";
+import { codeOfHeld, codesFor, codesOf } from "./codes";
 import type { Rfb } from "./rfb";
 
 /** The machine's keyboard holds only a few presses until it is asked for them. */
@@ -17,6 +17,7 @@ export type Input = Extract<
   | { pointer: Point }
   | { wheel: Point }
   | { key: string }
+  | { hold: Held[] }
   | { text: string }
   | { click: Point }
   | { drag: Point }
@@ -30,6 +31,8 @@ export class SmoothHands {
   readonly #rfb: Rfb;
   readonly #write: (text: string) => Promise<unknown>;
   #mask = 0;
+  /** Those keys that a page has down, and not only for one other key. */
+  #held: Held[] = [];
   #at: [number, number] = [0, 0];
   #line = Promise.resolve();
   readonly #turns: Turn[] = [];
@@ -49,6 +52,7 @@ export class SmoothHands {
     if ("pointer" in input) void this.point(input.pointer, maskOf(input.buttons));
     else if ("wheel" in input) void this.wheel(input.wheel, input.down);
     else if ("key" in input) void this.press([codesOf(input.key, input.held)]);
+    else if ("hold" in input) this.hold(input.hold);
     else if ("text" in input) void this.type(input.text).catch(onFailed);
   }
 
@@ -109,6 +113,19 @@ export class SmoothHands {
     }));
   }
 
+  /** In its turn among the other keys. */
+  hold(held: Held[]): void {
+    this.#line = this.#line.then(() => {
+      if (!this.#isOver) this.#hold(held);
+    });
+  }
+
+  #hold(held: Held[]): void {
+    for (const one of this.#held) if (!held.includes(one)) this.#rfb.key(codeOfHeld(one, false));
+    for (const one of held) if (!this.#held.includes(one)) this.#rfb.key(codeOfHeld(one, true));
+    this.#held = held;
+  }
+
   type(text: string): Promise<void> {
     const keys = codesFor(text);
     if (keys) return this.press(keys);
@@ -119,9 +136,11 @@ export class SmoothHands {
     return written;
   }
 
-  /** Nobody is there to let the button go. */
+  /** Nobody is there to let the button go, or a key. */
   close(): void {
+    if (this.#isOver) return;
     this.#isOver = true;
+    this.#hold([]);
     if (this.#mask !== 0) this.#rfb.pointer(...this.#at, 0);
     this.#rfb.close();
   }

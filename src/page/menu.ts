@@ -9,6 +9,8 @@ export type Item =
       /** It is on, or the one that was chosen. Undefined: that is nothing it can be. */
       checked?: boolean | undefined;
       disabled?: boolean | undefined;
+      /** The menu stays open, for one that is pressed again and again. */
+      stays?: boolean | undefined;
       run: () => void;
     };
 
@@ -62,7 +64,7 @@ function rowsOf(items: Item[], close: () => void): HTMLElement[] {
       row.append(hint);
     }
     row.addEventListener("click", () => {
-      close();
+      if (!item.stays) close();
       item.run();
     });
     return row;

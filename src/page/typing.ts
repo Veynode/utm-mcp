@@ -8,7 +8,7 @@ const FILLED = "  ";
 let middle: number | undefined;
 export const holdAt = (next: number) => void (middle = next);
 
-/** What is written with the keyboard of a phone goes to the simulator. The field is there to bring it up. */
+/** What is written with the keyboard of a phone goes to the machine. The field is there to bring it up. */
 export function typing(field: HTMLTextAreaElement, send: (message: FromPage) => void, onChange: () => void): void {
   const fill = () => {
     field.value = FILLED;

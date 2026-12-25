@@ -14,6 +14,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ pointer: point, buttons: z.int().min(0).max(7) }),
   z.strictObject({ wheel: point, down: z.int().min(-20).max(20) }),
   z.strictObject({ key: z.string().refine(isKey), held: z.array(z.enum(HELD)).max(HELD.length) }),
+  z.strictObject({ hold: z.array(z.enum(HELD)).max(HELD.length) }),
   z.strictObject({ text: z.string().min(1).max(10_000) }),
   z.strictObject({ do: z.enum(["screenshot", "text"]) }),
   z.strictObject({ seen: whole }),

@@ -3,8 +3,10 @@ const main = one("main");
 const room = one("#room");
 const screen = one("#screen");
 
-/** So much is left free around the screen. */
+/** So much is left free around the screen, where there is room for it. */
 const MARGIN = 12;
+/** So many times as large as the whole screen it gets with a touchpad. */
+const LARGEST = 4;
 /** The sizes that the magnifying glasses go through: 1 is a px for each pixel of the machine. */
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
 
@@ -14,14 +16,24 @@ type Place = { x: number; y: number };
 
 /** The machine's screen on the page, and how large it is there. */
 export class Device {
-  readonly #onZoom: (zoom: Zoom, scale: number) => void;
   #size: Size = { width: 1, height: 1 };
   scale = 1;
   zoom: Zoom = "fit";
+  #margin = MARGIN;
 
-  constructor(onZoom: (zoom: Zoom, scale: number) => void) {
-    this.#onZoom = onZoom;
+  constructor() {
     new ResizeObserver(() => this.#fit()).observe(main);
+  }
+
+  /** To the edges of the page. */
+  set isWide(isWide: boolean) {
+    this.#margin = isWide ? 0 : MARGIN;
+    this.set("fit");
+  }
+
+  /** To the size at which all of it is seen. */
+  get magnified(): number {
+    return this.scale / this.#whole();
   }
 
   show({ width, height }: Size): void {
@@ -41,22 +53,39 @@ export class Device {
     const old = screen.getBoundingClientRect();
     const across = (before.x - old.left) / this.scale;
     const down = (before.y - old.top) / this.scale;
-    this.set(scale <= this.#largest() ? "fit" : Math.min(scale, STEPS.at(-1)!));
+    this.set(scale <= this.#whole() ? "fit" : Math.min(scale, STEPS.at(-1)!));
     const { left, top } = screen.getBoundingClientRect();
     main.scrollBy(left + across * this.scale - after.x, top + down * this.scale - after.y);
   }
 
-  #largest(): number {
+  /** The same by a touchpad: the place that is shown is that of the pointer (`follow`). */
+  magnify(scale: number): void {
+    const whole = this.#whole();
+    this.set(scale <= whole * 1.02 ? "fit" : Math.min(scale, LARGEST * whole));
+  }
+
+  /** Has a place in the middle, or as near to it as the edges of the screen let it. */
+  follow({ x, y }: Place): void {
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = screen;
+    main.scrollTo(
+      room.offsetLeft + offsetLeft + x * offsetWidth - main.clientWidth / 2,
+      room.offsetTop + offsetTop + y * offsetHeight - main.clientHeight / 2,
+    );
+  }
+
+  #whole(): number {
     const { width, height } = this.#size;
     const { clientWidth, clientHeight } = main;
-    return Math.max(0.1, Math.min((clientWidth - 2 * MARGIN) / width, (clientHeight - 2 * MARGIN) / height));
+    return Math.max(
+      0.1,
+      Math.min((clientWidth - 2 * this.#margin) / width, (clientHeight - 2 * this.#margin) / height),
+    );
   }
 
   #fit(): void {
-    this.scale = this.zoom === "fit" ? this.#largest() : this.zoom;
+    this.scale = this.zoom === "fit" ? this.#whole() : this.zoom;
     const [width, height] = [this.#size.width * this.scale, this.#size.height * this.scale];
-    Object.assign(screen.style, { inset: `${MARGIN}px`, width: `${width}px`, height: `${height}px` });
-    Object.assign(room.style, { width: `${width + 2 * MARGIN}px`, height: `${height + 2 * MARGIN}px` });
-    this.#onZoom(this.zoom, this.scale);
+    Object.assign(screen.style, { inset: `${this.#margin}px`, width: `${width}px`, height: `${height}px` });
+    Object.assign(room.style, { width: `${width + 2 * this.#margin}px`, height: `${height + 2 * this.#margin}px` });
   }
 }

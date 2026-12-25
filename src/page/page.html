@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>UTM</title>
     <style>
@@ -11,11 +11,8 @@
   </head>
   <body>
     <header>
-      <nav id="menus" aria-label="Virtual machine"></nav>
-      <div id="choices">
-        <button type="button" id="choice" aria-label="Virtual machine"></button>
-        <div id="zoom" role="group" aria-label="Zoom"></div>
-      </div>
+      <button type="button" id="choice" aria-label="Virtual machine"></button>
+      <button type="button" id="more" title="More" aria-label="More"></button>
     </header>
     <main>
       <div id="room">
@@ -30,6 +27,7 @@
             spellcheck="false"
           ></textarea>
           <canvas id="drawing" hidden></canvas>
+          <div id="pointer" hidden></div>
           <div id="picked" hidden></div>
           <div id="pressed"></div>
         </div>
@@ -44,6 +42,12 @@
       <div id="toast" role="status"></div>
       <div id="tools" role="toolbar" aria-label="Tools"></div>
     </footer>
+    <div id="pad" role="application" aria-label="Touchpad">
+      <span aria-hidden="true">Touchpad</span>
+      <button type="button" id="left">Click</button>
+      <button type="button" id="right">Right click</button>
+    </div>
+    <div id="keys" role="toolbar" aria-label="Keys"></div>
     <script type="module">
       /* script */
     </script>

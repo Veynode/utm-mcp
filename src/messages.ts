@@ -58,15 +58,22 @@ export type FromPage =
   | { wheel: Point; down: number }
   /** A key by its place on the keyboard, as `KeyboardEvent.code` has it. It is pressed and let go. */
   | { key: string; held: Held[] }
+  /** Those that stay down on a live screen from now on, also while something is clicked. */
+  | { hold: Held[] }
   /** Typed on the keyboard of a phone, which has letters and no keys. `\b` takes the last one away. */
   | { text: string }
   | { do: "screenshot" | "text" }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
   | { seen: number };
 
+/** What runs in a machine, for each has its own keys for the same. */
+export const SYSTEMS = ["linux", "windows", "mac"] as const;
+export type System = (typeof SYSTEMS)[number];
+
 export type ToPage =
   /** How the screen comes. `restart`: not at all until the machine is started again. */
   | { screen: "live" | "pictures" | "restart" }
+  | { system: System }
   | { saved: "screenshot" | "drawing"; path: string }
   /** What is written on the screen. */
   | { lines: Line[] }

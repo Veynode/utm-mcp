@@ -23,3 +23,22 @@ test("a button goes down where it was pressed, however fast the pointer moves on
   expect(down!.at - woken!.at).toBeGreaterThan(100);
   expect(moved!.at - down!.at).toBeGreaterThan(30);
 });
+
+test("a key that is held stays down for others, and is let go once nobody is there", async () => {
+  const codes: number[] = [];
+  const hands = new SmoothHands(
+    { width: 100, height: 100, key: (code: number) => void codes.push(code), close: () => {} } as unknown as Rfb,
+    async () => {},
+  );
+  const failed = () => {};
+  hands.do({ hold: ["control"] }, failed);
+  hands.do({ hold: ["control", "shift"] }, failed);
+  hands.do({ hold: ["shift"] }, failed);
+  await hands.press([]);
+  expect(codes).toEqual([0x1d, 0x2a, 0x9d]);
+  hands.close();
+  hands.close();
+  hands.do({ hold: ["alt"] }, failed);
+  await hands.press([]);
+  expect(codes).toEqual([0x1d, 0x2a, 0x9d, 0xaa]);
+});
