@@ -3,6 +3,7 @@ import {
   type Line,
   type Machine,
   type Machines,
+  type Missing,
   type Point,
   type Power,
   scaleOf,
@@ -13,7 +14,7 @@ import {
 } from "../messages";
 import { quoted } from "../quoted";
 import { Device } from "./device";
-import { call, connect, note, notify } from "./host";
+import { call, connect, note, notify, putInChat } from "./host";
 import { type Icon, icon } from "./icons";
 import { Hand } from "./hand";
 import { listen, placeOf } from "./input";
@@ -46,6 +47,8 @@ const field = one<HTMLTextAreaElement>("#screen textarea");
 const isTouched = matchMedia("(pointer: coarse)").matches;
 
 let machines: Machine[] = [];
+/** What has to be installed before there can be any. */
+let missing: Missing | undefined;
 /** The one that is shown, or is to be. */
 let chosen: Machine | undefined;
 /** The one that the agent opened this page for. The server forgets it once it is started anew. */
@@ -209,11 +212,10 @@ async function show(): Promise<void> {
     if (!(await look()) || mine !== attempt) return;
     showChoice();
     if (!chosen) {
-      say(
-        machines.length === 0
-          ? "There is no virtual machine yet. Ask the agent to make one, such as an Ubuntu."
-          : "No virtual machine is running. Choose one above to start it.",
-      );
+      if (missing) say(missing.what, ...askFor("Ask the agent to set it up", missing.ask));
+      else if (machines.length === 0)
+        say("There is no virtual machine yet.", ...askFor("Ask the agent to make one", MAKE_ONE));
+      else say("No virtual machine is running. Choose one above to start it.");
       return lookLater();
     }
     if (chosen.status === "stopped" || chosen.status === "paused") {
@@ -259,26 +261,33 @@ async function show(): Promise<void> {
   }
 }
 
+const MAKE_ONE =
+  "Please make a virtual machine in UTM with the tool `create_vm`. Ask me first which system I want, such as Ubuntu, and look whether the disk has room for it. Answer in the language that we speak in this chat.";
+/** Has the agent do something about it. */
+const askFor = (label: string, prompt: string | undefined): Action[] =>
+  prompt === undefined ? [] : [[label, () => void putInChat(prompt).then(toast, (error) => toast(messageOf(error)))]];
+
 /** Asks which there are. False: something else was begun meanwhile. */
 async function look(): Promise<boolean> {
   const mine = attempt;
   const told = await call<Machines>("machines");
   if (mine !== attempt) return false;
-  ({ machines } = told);
+  ({ machines, missing } = told);
   const wanted = chosen?.id ?? opened ?? told.shown;
   chosen = machines.find(({ id }) => id === wanted) ?? machines.find(({ status }) => status !== "stopped");
   return true;
 }
 
+const state = () => `${chosen?.id} ${chosen?.status} ${missing?.what} ${machines.length === 0}`;
 /** Until there is another state of things, which is then shown. */
 function lookLater(): void {
   const mine = attempt;
   setTimeout(async () => {
     if (mine !== attempt) return;
-    const before = `${chosen?.id} ${chosen?.status}`;
+    const before = state();
     const isMine = await look().catch(() => mine === attempt);
     if (!isMine) return;
-    if (before === `${chosen?.id} ${chosen?.status}`) lookLater();
+    if (before === state()) lookLater();
     else void show();
   }, LOOK_MS);
 }

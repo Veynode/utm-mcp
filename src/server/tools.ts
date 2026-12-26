@@ -14,6 +14,7 @@ import logo from "./logo.svg" with { type: "text" };
 import { act, STEP } from "./act";
 import type { Ask } from "./helper";
 import type { Live } from "./live";
+import { MissingError } from "./missing";
 import type { Screens } from "./screens";
 import { portOf, settingsOf } from "./settings";
 import { unseen } from "./unseen";
@@ -47,6 +48,15 @@ const answer = (text: string, told: object): CallToolResult => ({
   content: [{ type: "text", text }],
   structuredContent: { ...told },
 });
+
+/** Not as an error: a host may keep what else it tells from the page. */
+const orMissing =
+  <Given>(tool: (given: Given) => Promise<CallToolResult>) =>
+  (given: Given): Promise<CallToolResult> =>
+    tool(given).catch((error: unknown) => {
+      if (!(error instanceof MissingError)) throw error;
+      return answer(error.message, { machines: [], missing: error.missing } satisfies Machines);
+    });
 
 const isOne = (wanted: string) => (one: Machine) =>
   one.id.toLowerCase() === wanted.toLowerCase() || one.name.toLowerCase() === wanted.toLowerCase();
@@ -210,8 +220,9 @@ export async function utmServer(
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
-    async (given) => {
+    orMissing(async (given) => {
       const machines = await utm.machines();
+      if (!isPassedOn) passOn(await utm.tools());
       if (given.vm !== undefined) {
         if (!machines.some(isOne(given.vm))) throw new Error(`There is no virtual machine ${given.vm}`);
         current = given.vm;
@@ -220,7 +231,7 @@ export async function utmServer(
         (one) => `${one.name} (${one.id}): ${one.status}${one.protected ? ", protected" : ""}`,
       );
       return answer(lines.join("\n") || "There is no virtual machine", told(machines));
-    },
+    }),
   );
 
   // It asks again and again while the machine that it is to show is off.
@@ -232,11 +243,11 @@ export async function utmServer(
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
-    async () => {
+    orMissing(async () => {
       const machines = await utm.machines();
       if (!isPassedOn) passOn(await utm.tools());
       return answer("", told(machines));
-    },
+    }),
   );
 
   server.registerTool(

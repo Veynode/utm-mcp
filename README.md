@@ -14,6 +14,8 @@ brew trust rossnicholson/tap
 brew install rossnicholson/tap/utm-mcp
 ```
 
+If something of UTM or utm-mcp is missing, the App says what, and **Ask the agent to set it up** puts the request for it into the chat.
+
 **[Veynode](https://veynode.com)**: Settings, MCP servers, +, and this as the command:
 
 ```text

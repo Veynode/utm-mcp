@@ -3,7 +3,9 @@
 /** `protected`: it may be looked at only (`--protect`, `--read-only`). `backend`: `qemu` or `apple`. */
 export type Machine = { id: string; name: string; status: string; protected: boolean; backend: string };
 /** What the tool `show_vm` answers, those that run first. `shown`: the one that the agent or the page used last. */
-export type Machines = { machines: Machine[]; shown?: string | undefined };
+export type Machines = { machines: Machine[]; shown?: string | undefined; missing?: Missing | undefined };
+/** What this computer has not, without which nothing can be shown. `ask`: what the person can have the agent do. */
+export type Missing = { what: string; ask?: string | undefined };
 /**
  * What the tool `watch` answers: where the screen comes from. The ticket is good for one page, and only for a short
  * time: at the address, or else for the tools `hear` and `say`.
