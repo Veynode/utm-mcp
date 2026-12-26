@@ -43,7 +43,7 @@ Whatever stands after the command is for utm-mcp. `--protect "Work"` keeps a mac
 - **Pointer**: choose a text or a place on the screen, and the agent is told which.
 - **Pencil**: draw on the screen, and the agent is told where the picture is.
 
-An agent gets `show_vm`, which opens the App, all the tools of utm-mcp, and `act` for a machine with a live screen: many steps in one call (click a text or a place, move, drag, scroll, type, press, wait), and a screenshot of what came of them.
+An agent gets `show_vm`, which opens the App, all the tools of utm-mcp, and `act` for a machine with a live screen: many steps in one call (click a text or a place, move, drag, scroll, type, press, wait), and a screenshot of what came of them. `find_elements` and `click_element`, which utm-mcp has for Windows and macOS, work in Linux too: they find buttons, fields and menus by name, also those that show only a picture.
 
 ## The live screen
 
@@ -60,7 +60,7 @@ page (sandboxed frame) ── MCP, through the host ──▶ server ── MCP 
         └──────── WebSocket, 127.0.0.1 only ───────▶ server ── osascript ───────▶ UTM
 ```
 
-- `src/server/`: `tools.ts` has the MCP tools, `utm.ts` talks to utm-mcp, `screens.ts` is the WebSocket, `camera.ts` takes the pictures, `hands.ts` clicks and types, `rfb.ts` and `smooth.ts` do both by VNC, `settings.ts` turns that on, `act.ts` has the steps of an agent, `unseen.ts` keeps UTM's window away, `helper.js` runs in `osascript` and has UTM do it, `codes.ts` knows the keys.
+- `src/server/`: `tools.ts` has the MCP tools, `utm.ts` talks to utm-mcp, `screens.ts` is the WebSocket, `camera.ts` takes the pictures, `hands.ts` clicks and types, `rfb.ts` and `smooth.ts` do both by VNC, `settings.ts` turns that on, `act.ts` has the steps of an agent, `elements.ts` finds controls in Linux with the program `elements.py`, which runs in the guest, `unseen.ts` keeps UTM's window away, `helper.js` runs in `osascript` and has UTM do it, `codes.ts` knows the keys.
 - `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the size, `screen.ts` the pictures, `update.ts` reads what VNC sends, `input.ts` pointer and fingers on the screen, `pad.ts` the touchpad and the keys of a phone, `gestures.ts` what fingers mean there, `hand.ts` tells the machine of both, `shortcuts.ts` has the shortcuts of each system, `marks.ts` choosing and drawing.
 - `src/messages.ts`: what the two say to each other.
 
@@ -74,6 +74,7 @@ The WebSocket takes a page only with a ticket that it got through its host, and 
 - A live screen shows about twenty changes a second, and a key is seen after some 30 ms. It is for apps, not for games. A photo that moves takes up to 1.5 MB a second.
 - In pictures UTM can click and press keys, and nothing else. Dragging and the wheel work in Windows only, through utm-mcp, and take a second or two each. Elsewhere scrolling presses Page Up and Page Down, which a terminal may take for something else. There is no hovering.
 - Typing is as on a US keyboard, about ten letters a second, and eighty on a live screen. If the machine has another layout, what a phone writes comes out differently. Other scripts can be written in Windows only.
+- Finding controls by name in Linux needs a desktop with accessibility, as Ubuntu, Debian and Fedora have it, and Python. It turns that on where it is off. An app may tell nothing of some of its parts, such as the files in Xfce's file manager. In Wayland, and in apps of GTK 4, a control does not tell where it is, and is pressed without the mouse. Tried with Xfce on X11, with apps of GTK 3 and 4 and Qt 5 and with Firefox. Not yet tried: Wayland.
 - A machine with a graphics accelerator can take a snapshot only while it is off. That is UTM's.
 - Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon, and the page in the simulator of an iPhone. Not yet tried: Windows (also with a live screen), machines with macOS, other sizes of the screen, and the page on a real phone.
 

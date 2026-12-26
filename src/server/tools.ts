@@ -12,6 +12,7 @@ import { version } from "../../package.json";
 import { type Machine, type Machines, PORTS, type Power, POWERS, type Said, type Snapshots } from "../messages";
 import logo from "./logo.svg" with { type: "text" };
 import { act, STEP } from "./act";
+import { clickElement, ELEMENTS, findElements, isLinux } from "./elements";
 import type { Ask } from "./helper";
 import type { Live } from "./live";
 import { MissingError } from "./missing";
@@ -132,7 +133,7 @@ export async function utmServer(
         name,
         {
           ...(title !== undefined && { title }),
-          ...(description !== undefined && { description }),
+          ...(description !== undefined && { description: description + (ELEMENTS[name] ?? "") }),
           ...(annotations !== undefined && { annotations }),
           inputSchema: fromJsonSchema<Record<string, unknown>>(inputSchema as JsonSchemaType),
         },
@@ -145,6 +146,8 @@ export async function utmServer(
               .catch(() => {});
           try {
             const { signal } = mcpReq;
+            if (name in ELEMENTS && typeof given.vm === "string" && (await isLinux(utm, given.vm)))
+              return await (name === "find_elements" ? findElements : clickElement)(utm, given.vm, given, signal);
             const doIt = () => utm.call(name, given, token === undefined ? { signal } : { signal, onprogress });
             const [named, everyMs] = starting[name] ?? [];
             const wanted = named !== undefined && given[named];
