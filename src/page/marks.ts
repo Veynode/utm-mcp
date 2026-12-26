@@ -90,6 +90,16 @@ export class Drawing {
   }
 }
 
+/** So many pixels its longer side has. */
+const SMALL = 160;
+
+/** The screen, small. */
+export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement): void {
+  const scale = SMALL / Math.max(screen.width, screen.height);
+  Object.assign(small, { width: screen.width * scale, height: screen.height * scale });
+  small.getContext("2d")!.drawImage(screen, 0, 0, small.width, small.height);
+}
+
 /** The line of text at a place. */
 export const lineAt = (lines: Line[], { x, y }: Point): Line | undefined =>
   lines.find((one) => x >= one.x && x <= one.x + one.width && y >= one.y && y <= one.y + one.height);

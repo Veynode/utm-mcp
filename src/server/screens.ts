@@ -16,7 +16,7 @@ import {
 import { Camera, type Picture, whyOver } from "./camera";
 import { type Door, openDoor } from "./door";
 import { Far } from "./far";
-import { newFile } from "./files";
+import { keep, newFile } from "./files";
 import { fromText } from "./from-page";
 import { Hands, type Input } from "./hands";
 import type { Ask } from "./helper";
@@ -276,6 +276,7 @@ export class Screens {
       data.smooth?.more();
       return give(page);
     }
+    if ("keep" in said) return void attempt(page, async () => tell(page, { kept: await keep(said.keep) }));
     const { camera, hands } = this.#machine(data.shown.id);
     if ("do" in said)
       return void attempt(page, () => (said.do === "screenshot" ? keepScreenshot(page, camera) : this.#read(page)));
@@ -329,11 +330,11 @@ async function keepScreenshot(page: Page, camera: Camera): Promise<void> {
   const png = await camera.take();
   const path = newFile("screenshot", page.data.shown.name);
   await writeFile(path, png);
-  tell(page, { saved: "screenshot", path });
+  tell(page, { captured: "screenshot", path });
 }
 
 async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
   const path = newFile("drawing", page.data.shown.name);
   await writeFile(path, png);
-  tell(page, { saved: "drawing", path });
+  tell(page, { captured: "drawing", path });
 }

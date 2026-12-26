@@ -7,6 +7,9 @@ const screen = one("#screen");
 const MARGIN = 12;
 /** So many times as large as the whole screen it gets with a touchpad. */
 const LARGEST = 4;
+/** So long it takes to grow. */
+const MOVE = { duration: 300, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 /** The sizes that the magnifying glasses go through: 1 is a px for each pixel of the machine. */
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
 
@@ -48,6 +51,24 @@ export class Device {
     this.#fit();
   }
 
+  /** The same, softly. What is in the middle of the view stays there. */
+  move(zoom: Zoom | "in" | "out"): void {
+    if (screen.hidden) return this.set(zoom);
+    const view = main.getBoundingClientRect();
+    const middle = { x: view.left + main.clientWidth / 2, y: view.top + main.clientHeight / 2 };
+    const before = screen.getBoundingClientRect();
+    for (const move of screen.getAnimations()) if (move.id === "move") move.cancel();
+    this.set(zoom);
+    const { left, top, width } = screen.getBoundingClientRect();
+    const grown = width / before.width;
+    main.scrollBy(left - middle.x + (middle.x - before.left) * grown, top - middle.y + (middle.y - before.top) * grown);
+    if (isCalm.matches) return;
+    const after = screen.getBoundingClientRect();
+    const translate = `${before.left - after.left}px ${before.top - after.top}px`;
+    const from = { transformOrigin: "0 0", translate, scale: String(1 / grown) };
+    screen.animate([from, { transformOrigin: "0 0", translate: "0 0", scale: "1" }], { ...MOVE, id: "move" });
+  }
+
   /** Two fingers: what was under the middle of them stays there. It gets no smaller than the room for it. */
   pinch(scale: number, before: Place, after: Place): void {
     const old = screen.getBoundingClientRect();
@@ -83,6 +104,8 @@ export class Device {
   }
 
   #fit(): void {
+    // While it grows smaller it may still be larger than the room, and that is nothing to scroll to.
+    main.style.overflow = this.zoom === "fit" ? "hidden" : "";
     this.scale = this.zoom === "fit" ? this.#whole() : this.zoom;
     const [width, height] = [this.#size.width * this.scale, this.#size.height * this.scale];
     Object.assign(screen.style, { inset: `${this.#margin}px`, width: `${width}px`, height: `${height}px` });

@@ -44,7 +44,7 @@ Whatever stands after the command is for utm-mcp. `--protect "Work"` keeps a mac
 - **On a phone**: a touchpad below the screen. One finger moves the pointer, a tap clicks, two fingers scroll, and a tap with two is the right button. To drag, tap and then hold and move, or hold **Click** and move. Two fingers on the screen zoom, and the view goes with the pointer. The stick scrolls for as long as it is held. ⌘ opens the shortcuts here too, and the row at the foot has the keys that a phone has not: Ctrl, Alt, Shift and Super stay down for the next key or click. ⓘ says all this there too.
 - **On a tablet**: tap, hold for the right button, move one finger to scroll and two to zoom. Hold and then move to drag. **Type** brings up the keyboard. **⋯** changes between this and the touchpad, on a phone too.
 - **Snapshots**: take one, and roll back to it. A machine that runs is turned off for that where UTM asks for it, and started again.
-- **Screenshot**: saved on the desktop, or in the folder that `UTM_FILES` names.
+- **Screenshot**: it is shown small above the tools. Add it to the chat, so that the agent can look at it, or save it on the Mac: in Downloads, or in the folder that `UTM_FILES` names. What you do neither with stays in a temporary folder, which macOS clears.
 - **Pointer**: choose a text or a place on the screen, and the agent is told which.
 - **Pencil**: draw on the screen, and the agent is told where the picture is.
 

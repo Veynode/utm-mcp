@@ -17,6 +17,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ hold: z.array(z.enum(HELD)).max(HELD.length) }),
   z.strictObject({ text: z.string().min(1).max(10_000) }),
   z.strictObject({ do: z.enum(["screenshot", "text"]) }),
+  z.strictObject({ keep: z.string().max(4096) }),
   z.strictObject({ seen: whole }),
 ]);
 

@@ -17,7 +17,7 @@ import { call, connect, note, notify } from "./host";
 import { type Icon, icon } from "./icons";
 import { Hand } from "./hand";
 import { listen, placeOf } from "./input";
-import { Drawing, lineAt } from "./marks";
+import { Drawing, drawSmall, lineAt } from "./marks";
 import { type Item, menu } from "./menu";
 import { Pad } from "./pad";
 import { isFar, type Watching, watch } from "./screen";
@@ -55,6 +55,8 @@ let snapshots: Snapshot[] | undefined;
 let watching: Watching | undefined;
 /** Which attempt to show one this is: an answer to an earlier one is late. */
 let attempt = 0;
+/** Whose last picture is on the canvas. */
+let seen: string | undefined;
 /** How often a connection that was lost is still tried. */
 let tries = 0;
 /** What a press on the screen does. */
@@ -119,7 +121,7 @@ function choosePad(wants: boolean): void {
 /** It is there with a screen that somebody may use. */
 function showPad(): void {
   const isOn = isByPad() && !screen.hidden && !chosen?.protected && !root.hasAttribute("data-inline");
-  one("#pad").inert = mode !== "use";
+  one("#pad").inert = mode !== "use" || screen.inert;
   if (pad.isOn === isOn) return;
   root.toggleAttribute("data-pad", isOn);
   device.isWide = isOn;
@@ -146,26 +148,37 @@ type Action = [label: string, run: () => void];
 /** In place of the screen. `actions`: what the person can do about it. */
 function say(text: string, ...actions: Action[]): void {
   screen.hidden = true;
+  screen.inert = false;
+  seen = undefined;
+  tell(text, ...actions);
+}
+
+/** While something is on its way. The last picture of the same machine stays, but is faint. */
+function wait(text: string): void {
+  if (seen === undefined || seen !== chosen?.id) say(text);
+  else {
+    screen.inert = true;
+    tell(text);
+  }
+  one("#busy").hidden = false;
+}
+
+function tell(text: string, ...actions: Action[]): void {
   words.hidden = false;
+  one("#busy").hidden = true;
   one("#words p").textContent = text;
-  one("#actions").replaceChildren(
-    ...actions.map(([label, run]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.append(label);
-      button.addEventListener("click", run);
-      return button;
-    }),
-  );
+  one("#actions").replaceChildren(...actions.map(([label, run]) => buttonOf(label, run)));
   showPad();
   showTools();
 }
 
 let toasting: ReturnType<typeof setTimeout> | undefined;
 function toast(text: string): void {
-  one("#toast").textContent = text;
+  const box = one("#toast");
+  box.textContent = text;
+  box.classList.add("on");
   clearTimeout(toasting);
-  toasting = setTimeout(() => (one("#toast").textContent = ""), TOAST_MS);
+  toasting = setTimeout(() => box.classList.remove("on"), TOAST_MS);
 }
 
 function stop(): void {
@@ -191,7 +204,7 @@ const tryOnce: Action = [
 async function show(): Promise<void> {
   stop();
   const mine = attempt;
-  say("Connecting…");
+  wait("Connecting…");
   try {
     if (!(await look()) || mine !== attempt) return;
     showChoice();
@@ -218,7 +231,9 @@ async function show(): Promise<void> {
         if (!isSeen) void askSnapshots();
         isSeen = true;
         tries = 0;
+        seen = chosen?.id;
         screen.hidden = false;
+        screen.inert = false;
         words.hidden = true;
         root.style.setProperty("--shape", `${canvas.width} / ${canvas.height}`);
         showPad();
@@ -296,7 +311,7 @@ async function power(what: Power, snapshot?: string): Promise<void> {
   const { id, name } = chosen;
   if (DOING[what]) {
     stop();
-    say(DOING[what]);
+    wait(DOING[what]);
   }
   const mine = attempt;
   try {
@@ -329,7 +344,7 @@ function ask(question: string, label: string, run: () => void): void {
 function tryAgain(why: string): void {
   if (tries === 0) return say(why, tryOnce);
   tries--;
-  say("Connecting…");
+  wait("Connecting…");
   const mine = attempt;
   setTimeout(() => mine === attempt && void show(), TRY_MS);
 }
@@ -357,10 +372,37 @@ function hear(news: ToPage): void {
   } else if ("failed" in news) {
     toast(news.failed);
     if (mode === "pick") setMode("use");
-  } else if (news.saved === "drawing")
+  } else if ("kept" in news) toast(`Saved in ${news.kept.split("/").at(-2)} on the Mac`);
+  else if (news.captured === "drawing")
     tellAgent(`The person drew on a picture of the screen of ${nameOf(chosen)}. It is in ${news.path}`);
-  else toast(`Saved in ${news.path.split("/").at(-2)}`);
+  else offer(news.path);
 }
+
+/** A screenshot, for the person to say where it is to go. */
+let captured: { path: string; of: string } | undefined;
+function offer(path: string): void {
+  captured = { path, of: nameOf(chosen) };
+  drawSmall(one<HTMLCanvasElement>("#captured canvas"), canvas);
+  one("#captured").hidden = false;
+}
+
+function taken(): typeof captured {
+  const it = captured;
+  captured = undefined;
+  one("#captured").hidden = true;
+  return it;
+}
+one("#drop").append(icon("close"));
+one("#drop").addEventListener("click", taken);
+one("#keep").addEventListener("click", () => {
+  if (!watching) return toast("The virtual machine is not connected");
+  const it = taken();
+  if (it) send({ keep: it.path });
+});
+one("#give").addEventListener("click", () => {
+  const it = taken();
+  if (it) tellAgent(`The person made a screenshot of ${it.of}. It is in ${it.path}`);
+});
 
 /** It was started by UTM itself, or before this App could do more. */
 function sayRestart(): void {
@@ -413,10 +455,10 @@ menu(one<HTMLButtonElement>("#more"), () => [
   ...(pad.isOn
     ? []
     : [
-        row("Zoom in", () => device.set("in"), { stays: true }),
-        row("Zoom out", () => device.set("out"), { stays: true }),
-        row("Fit", () => device.set("fit")),
-        row("Actual size", () => device.set(1)),
+        row("Zoom in", () => device.move("in"), { stays: true }),
+        row("Zoom out", () => device.move("out"), { stays: true }),
+        row("Fit", () => device.move("fit")),
+        row("Actual size", () => device.move(1)),
         "line" as const,
       ]),
   ...(isTouched && !chosen?.protected
@@ -480,44 +522,49 @@ const padTools = {
   guide: toolOf("guide", "How to use", () => pad.openGuide()),
   shortcuts: toolOf("shortcuts", "Shortcuts", () => pad.openShortcuts()),
 };
-const gap = () => Object.assign(document.createElement("span"), { className: "gap" });
 // Else a press would take the focus, and the keyboard would go.
 one("#tools").addEventListener("mousedown", (event) => pad.isOn && event.preventDefault());
 
+function wordy(label: string, run: () => void): HTMLButtonElement {
+  const button = buttonOf(label, run);
+  button.className = "words";
+  return button;
+}
+
+const pointer = toolOf("pointer", "Choose something on the screen for the chat", () =>
+  setMode(mode === "pick" ? "use" : "pick"),
+);
+const keys = toolOf("keyboard", "Type", () => (isTyping() ? field.blur() : field.focus({ preventScroll: true })));
+// Else the press would take the focus first.
+keys.addEventListener("mousedown", (event) => event.preventDefault());
+const forChat = [
+  toolOf("camera", "Take a screenshot", () => send({ do: "screenshot" })),
+  pointer,
+  toolOf("pencil", "Draw on the screen for the chat", () => setMode("draw")),
+];
+const forDrawing = [
+  toolOf("undo", "Undo", () => drawing.undo()),
+  toolOf("clear", "Clear", () => drawing.clear()),
+  wordy("Cancel", () => setMode("use")),
+  wordy("Add to the chat", () => void giveDrawing()),
+];
+const between = Object.assign(document.createElement("span"), { className: "gap" });
+
+/** They stay the same buttons, so that they keep the focus and can change softly. */
 function showTools(): void {
-  const wordy = (label: string, run: () => void) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "words";
-    button.append(label);
-    button.addEventListener("click", run);
-    return button;
-  };
-  const pointer = toolOf("pointer", "Choose something on the screen for the chat", () =>
-    setMode(mode === "pick" ? "use" : "pick"),
-  );
+  const isOff = screen.hidden === true || screen.inert;
   pointer.ariaPressed = String(mode === "pick");
-  const keys = toolOf("keyboard", "Type", () => (isTyping() ? field.blur() : field.focus({ preventScroll: true })));
   keys.ariaPressed = String(isTyping());
-  // Else the press would take the focus first.
-  keys.addEventListener("mousedown", (event) => event.preventDefault());
   const tools =
     mode === "draw"
-      ? [
-          toolOf("undo", "Undo", () => drawing.undo()),
-          toolOf("clear", "Clear", () => drawing.clear()),
-          wordy("Cancel", () => setMode("use")),
-          wordy("Add to the chat", () => void giveDrawing()),
-        ]
-      : [
-          ...(pad.isOn ? [] : isTouched ? [keys, padTools.shortcuts] : [padTools.shortcuts]),
-          toolOf("camera", "Take a screenshot", () => send({ do: "screenshot" })),
-          pointer,
-          toolOf("pencil", "Draw on the screen for the chat", () => setMode("draw")),
-          ...(pad.isOn ? [gap(), pad.stick, padTools.guide, padTools.shortcuts, keys] : []),
-        ];
-  for (const tool of tools) if (tool instanceof HTMLButtonElement) tool.disabled = screen.hidden === true;
-  one("#tools").replaceChildren(...tools);
+      ? forDrawing
+      : pad.isOn
+        ? [...forChat, between, pad.stick, padTools.guide, padTools.shortcuts, keys]
+        : [...(isTouched ? [keys] : []), padTools.shortcuts, ...forChat];
+  for (const tool of tools) if (tool instanceof HTMLButtonElement) tool.disabled = isOff;
+  const box = one("#tools");
+  if (tools.length !== box.children.length || tools.some((tool, i) => tool !== box.children[i]))
+    box.replaceChildren(...tools);
 }
 
 function setMode(next: typeof mode): void {

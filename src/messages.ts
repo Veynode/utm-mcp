@@ -63,6 +63,8 @@ export type FromPage =
   /** Typed on the keyboard of a phone, which has letters and no keys. `\b` takes the last one away. */
   | { text: string }
   | { do: "screenshot" | "text" }
+  /** Puts a screenshot, which is there, where the person finds it. */
+  | { keep: string }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
   | { seen: number };
 
@@ -74,7 +76,10 @@ export type ToPage =
   /** How the screen comes. `restart`: not at all until the machine is started again. */
   | { screen: "live" | "pictures" | "restart" }
   | { system: System }
-  | { saved: "screenshot" | "drawing"; path: string }
+  /** A drawing, or a screenshot that the person has not kept yet. */
+  | { captured: "screenshot" | "drawing"; path: string }
+  /** It is where the person finds it. */
+  | { kept: string }
   /** What is written on the screen. */
   | { lines: Line[] }
   | { failed: string };

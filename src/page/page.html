@@ -34,12 +34,22 @@
         <span id="label" hidden></span>
       </div>
       <div id="words" role="status">
+        <span id="busy" hidden></span>
         <p></p>
         <div id="actions"></div>
       </div>
     </main>
     <footer>
-      <div id="toast" role="status"></div>
+      <div id="over">
+        <div id="toast" role="status"></div>
+        <div id="captured" role="group" hidden>
+          <canvas aria-hidden="true"></canvas>
+          <p>Screenshot</p>
+          <button type="button" id="give">Add to the chat</button>
+          <button type="button" id="keep">Save to the Mac</button>
+          <button type="button" id="drop" aria-label="Close" title="Close"></button>
+        </div>
+      </div>
       <div id="tools" role="toolbar" aria-label="Tools"></div>
     </footer>
     <div id="pad" role="application" aria-label="Touchpad">
