@@ -14,23 +14,16 @@ brew trust rossnicholson/tap
 brew install rossnicholson/tap/utm-mcp
 ```
 
-It is not on npm yet. Build it with [Bun](https://bun.sh):
-
-```bash
-git clone https://github.com/Veynode/utm-mcp.git
-cd utm-mcp && bun install && bun run build
-```
-
 **[Veynode](https://veynode.com)**: Settings, MCP servers, +, and this as the command:
 
 ```text
-node /path/to/utm-mcp/dist/server/main.js
+npx -y @veynode/utm-mcp@latest
 ```
 
 **Claude Code**:
 
 ```bash
-claude mcp add utm -- node /path/to/utm-mcp/dist/server/main.js
+claude mcp add utm -- npx -y @veynode/utm-mcp@latest
 ```
 
 The first time macOS asks whether the program may control UTM. If it was refused: System Settings, Privacy & Security, Automation.
