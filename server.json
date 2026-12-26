@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Veynode/utm-mcp",
+  "title": "UTM Virtual Machines",
+  "description": "See, click and type in the UTM virtual machines of a Mac beside a chat, and let the agent use them.",
+  "websiteUrl": "https://veynode.com/mcp-apps",
+  "repository": {
+    "url": "https://github.com/Veynode/utm-mcp",
+    "source": "github"
+  },
+  "version": "0.1.4",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@veynode/utm-mcp",
+      "version": "0.1.4",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
