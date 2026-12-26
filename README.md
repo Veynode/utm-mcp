@@ -83,6 +83,14 @@ bun run check   # the types, the lint, the tests and the format
 bun src/main.ts # the server, as it is in src
 ```
 
+A release is a tag with the version of `package.json`:
+
+```bash
+npm version minor && git push --follow-tags
+```
+
+[release.yml](.github/workflows/release.yml) then checks and packs it, installs and starts what it has packed, and gives it to npm and to GitHub's releases.
+
 ## Who makes it
 
 It comes from [Veynode](https://veynode.com), a free and open-source app ([source](https://github.com/Veynode/veynode)) for coding agents on all your computers, which shows [MCP Apps](https://veynode.com/mcp-apps) beside a chat, also on a phone.
