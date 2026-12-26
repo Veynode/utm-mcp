@@ -2,9 +2,12 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 import { Helper } from "./server/helper";
 import { Live } from "./server/live";
+import { endIfStartedByItself } from "./server/program";
 import { Screens } from "./server/screens";
 import { utmServer } from "./server/tools";
 import { Utm } from "./server/utm";
+
+endIfStartedByItself();
 
 /** The page, in the package: see scripts/build.ts. */
 declare const PAGE: string | undefined;

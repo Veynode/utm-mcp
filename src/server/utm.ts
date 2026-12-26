@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { type CallToolResult, Client, type RequestOptions, type Tool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
@@ -8,12 +8,11 @@ import { version } from "../../package.json";
 import type { Machine } from "../messages";
 import type { Ask } from "./helper";
 import { noMac, noUtm } from "./missing";
+import { envOfProgram, findProgram } from "./program";
 import { run } from "./run";
 
 /** utm-mcp has its own limits (`--max-wait`), and an installation takes a while. */
 const MOST_MS = 6 * 60 * 60 * 1000;
-/** Where Homebrew puts it, which a program that was not started in a terminal may not know. */
-const BREW = ["/opt/homebrew/bin", "/usr/local/bin"];
 /** Where UTM usually is. */
 const USUAL = ["/Applications/UTM.app", join(homedir(), "Applications/UTM.app")];
 /** Asks macOS where it is otherwise. To ask UTM itself would end in an error that says little. */
@@ -25,14 +24,6 @@ const isUtmThere = async () =>
 
 export type Answer = CallToolResult;
 type Options = Pick<RequestOptions, "signal" | "onprogress">;
-
-function findProgram(): string | undefined {
-  const given = process.env.UTM_MCP;
-  if (given && !existsSync(given)) throw new Error(`UTM_MCP names ${given}, which is not there`);
-  if (given) return given;
-  const folders = [...(process.env.PATH ?? "").split(delimiter), ...BREW].filter((folder) => folder !== "");
-  return folders.map((folder) => join(folder, "utm-mcp")).find((path) => existsSync(path));
-}
 
 /** What it says that did not work is thrown. */
 export function toldBy({ content, structuredContent, isError }: Answer): unknown {
@@ -135,12 +126,11 @@ export class Utm {
     const command = findProgram();
     if (command === undefined) throw noUtm({ utm: true, program: false });
     const client = new Client({ name: "Veynode's App for UTM", version });
-    const env = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== undefined));
     await client.connect(
       new StdioClientTransport({
         command,
         args: this.#args,
-        env: env as Record<string, string>,
+        env: envOfProgram(),
         stderr: "inherit",
       }),
     );
