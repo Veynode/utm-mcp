@@ -1,4 +1,4 @@
-# UTM virtual machines
+<h1><img src="https://raw.githubusercontent.com/Veynode/utm-mcp/main/docs/card.webp" width="100%" alt="UTM virtual machines"></h1>
 
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows the [UTM](https://mac.getutm.app) virtual machines of your Mac beside a chat. See one, click and type in it, roll it back, and point out to the agent what you mean. The agent can use it too: it makes machines, runs commands, reads the screen and clicks by itself.
 
