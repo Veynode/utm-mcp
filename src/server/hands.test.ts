@@ -5,7 +5,7 @@ import type { Deed } from "./helper";
 
 const SIZE = { width: 2560, height: 1600 };
 
-function setup(guestOS: string) {
+function setup(guestOS: string, wrong?: Error) {
   const done: unknown[] = [];
   const failed: string[] = [];
   const gone = new AbortController();
@@ -20,6 +20,7 @@ function setup(guestOS: string) {
     {
       ask: async <Told>(name: string, args: Record<string, unknown>) => {
         if (name !== "get_vm") done.push([name, args]);
+        if (name === "mouse" && wrong) throw wrong;
         return { guestOS } as Told;
       },
     },
@@ -70,5 +71,17 @@ test("turns a wheel in Windows, at the place where utm-mcp has it, and pages els
   linux.hands.do({ drag: { x: 0, y: 0 }, to: { x: 1, y: 1 } }, linux.person);
   await settled();
   expect(linux.done).toEqual([{ do: "codes", vm: "vm", codes: [0xe049, 0xe0c9] }]);
-  expect(linux.failed[0]).toContain("dragging works in Windows");
+  expect(linux.failed[0]).toContain("nothing can be dragged in Linux");
+});
+
+test("pages where the wheel does not work, and does not try it at each turn", async () => {
+  const { hands, person, done, failed, go } = setup("windows", new Error("Nobody has signed in"));
+  go.resolve();
+  for (let nth = 0; nth < 2; nth++) {
+    hands.do({ scroll: { x: 0.5, y: 0.5 }, down: 0.8 }, person);
+    await settled();
+  }
+  const page = { do: "codes", vm: "vm", codes: [0xe051, 0xe0d1] };
+  expect(done).toEqual([expect.arrayContaining(["mouse"]), page, page]);
+  expect(failed).toEqual([]);
 });

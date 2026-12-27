@@ -1,6 +1,6 @@
 import type { FromPage, ToPage } from "../messages";
 
-/** How the screen comes to the page, and what is done there to the simulator. */
+/** How the screen comes to the page, and what is done there to the machine. */
 export type Way = {
   send: (message: FromPage | Blob) => void;
   /** The page is done with so many pictures more. */
@@ -8,12 +8,15 @@ export type Way = {
   leave: () => void;
 };
 export type Hearer = {
-  onUnit: (unit: Uint8Array<ArrayBuffer>) => void;
+  /** Done once it is drawn. */
+  onUnit: (unit: Uint8Array<ArrayBuffer>) => Promise<void>;
   onNews: (news: ToPage) => void;
   /** It has ended by itself. `isLost`: nobody said so, and it may be there again soon. */
   onEnd: (why: string, isLost: boolean) => void;
 };
 
+/** How a connection ends when the server says so. Else it has gone itself. */
+const SAID = new Set([1000, 1011]);
 /** A browser may ask the person first whether a page may connect here, or say nothing at all. */
 const REACHED_MS = 3000;
 
@@ -42,11 +45,13 @@ export function near(address: string, { onUnit, onNews, onEnd }: Hearer, onNone:
       reached = true;
       clearTimeout(late);
     });
-    socket.addEventListener("close", ({ reason }) => over(reached ? () => onEnd(reason, false) : onNone));
+    socket.addEventListener("close", ({ code, reason }) =>
+      over(reached ? () => onEnd(reason, !SAID.has(code)) : onNone),
+    );
     socket.addEventListener("message", ({ data }: MessageEvent<ArrayBuffer | string>) => {
       if (isOver) return;
       if (typeof data === "string") onNews(JSON.parse(data) as ToPage);
-      else onUnit(new Uint8Array(data));
+      else void onUnit(new Uint8Array(data));
     });
   }
   const send: Way["send"] = (message) => {

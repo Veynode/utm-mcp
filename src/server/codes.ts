@@ -1,5 +1,5 @@
 import type { Held } from "../messages";
-import { keyOf } from "../written";
+import { keyOf, plainly } from "../written";
 
 /** The scan codes of a PC's keyboard (set 1), which UTM takes, by the names that browsers have for the keys. */
 const CODES: Record<string, number> = {
@@ -21,12 +21,23 @@ const CODES: Record<string, number> = {
   NumpadMultiply: 0x37,
   Space: 0x39,
   CapsLock: 0x3a,
+  NumLock: 0x45,
+  ScrollLock: 0x46,
   F11: 0x57,
   F12: 0x58,
   NumpadSubtract: 0x4a,
   NumpadAdd: 0x4e,
   NumpadDecimal: 0x53,
   IntlBackslash: 0x56,
+  NumpadEqual: 0x59,
+  // Of Japanese and Korean keyboards.
+  KanaMode: 0x70,
+  Lang2: 0x71,
+  Lang1: 0x72,
+  IntlRo: 0x73,
+  Convert: 0x79,
+  NonConvert: 0x7b,
+  IntlYen: 0x7d,
   NumpadEnter: 0xe01c,
   NumpadDivide: 0xe035,
   PrintScreen: 0xe037,
@@ -55,7 +66,7 @@ row("456", 0x4b, "Numpad");
 row("1230", 0x4f, "Numpad");
 for (let nth = 1; nth <= 10; nth++) CODES[`F${nth}`] = 0x3a + nth;
 
-const HELD: Record<Held, number> = { control: 0x1d, shift: 0x2a, alt: 0x38, windows: 0xe05b };
+const HELD: Record<Held, number> = { control: 0x1d, shift: 0x2a, alt: 0x38, windows: 0xe05b, altgr: 0xe038 };
 
 const RELEASED = 0x80;
 
@@ -70,8 +81,8 @@ export function codesOf(key: string, held: Held[] = []): number[] {
   return [...down, ...down.toReversed().map((code) => code | RELEASED)];
 }
 
-/** The keys that write a text on a US keyboard. Undefined: one of its letters is on none. */
+/** The keys that write a text on a US keyboard, with plain quotes and dashes. Undefined: one of its letters is on none. */
 export function codesFor(text: string): number[][] | undefined {
-  const keys = Array.from(text.replaceAll("\r\n", "\n")).map((letter) => keyOf(letter));
+  const keys = Array.from(plainly(text)).map((letter) => keyOf(letter));
   return keys.every((key) => key !== undefined) ? keys.map(({ key, held }) => codesOf(key, held)) : undefined;
 }

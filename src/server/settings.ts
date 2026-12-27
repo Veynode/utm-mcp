@@ -1,14 +1,17 @@
 import type { Ask } from "./helper";
 import { run } from "./run";
 
-/** Marks what is ours among the arguments that a machine is started with. The second had an accelerator before. */
-const [OURS, OURS_ACCELERATED] = ["veynode", "veynode-gl"];
+/** Marks what is ours among the arguments that a machine is started with. */
+const OURS = "veynode";
+/** And which of its displays had an accelerator before, such as `veynode-gl-0-1`. Without numbers: all of them. */
+const ACCELERATED = /id=veynode-gl((?:-\d+)*)/;
 /** Displays of VNC: their ports are 5900 higher. Up there hardly anything else is. */
 const [FIRST, COUNT] = [20_000, 10_000];
 const BASE = 5900;
 
 export type Settings = { args: string[]; hardware: string[] };
-const isAccelerated = ({ hardware }: Settings) => hardware.some((one) => one.includes("-gl"));
+const isGl = (one: string) => one.includes("-gl");
+const isAccelerated = ({ hardware }: Settings) => hardware.some(isGl);
 
 /** Ours, in the order that `argumentsOf` has them. */
 const PATTERN = /^127\.0\.0\.1:(\d+),lossy=on$/;
@@ -23,22 +26,56 @@ const argumentsOf = (display: number, mark: string) => [
   `usb-tablet,id=${mark},bus=usb-bus.0`,
 ];
 
-/** Where ours begin. -1: there are none. */
-const placeOf = (args: string[]) =>
-  args.findIndex(
-    (one, at) => one === "-vnc" && PATTERN.test(args[at + 1] ?? "") && args[at + 3]?.includes(`id=${OURS}`),
-  );
+/** One whose screen can be read where the Mac's graphics chip draws it (`video.ts`). Only pointer and keys need a port. */
+const SHARED = /^virtio-(?:gpu|vga)-gl/;
+const PLACE = new RegExp(`^socket,id=${OURS}-qmp,host=127\\.0\\.0\\.1,port=(\\d+),`);
+/** QEMU comes to us there, and so nobody can come to it. */
+const sharedArguments = (port: number) => [
+  "-chardev",
+  `socket,id=${OURS}-qmp,host=127.0.0.1,port=${port},server=off,reconnect-ms=1000`,
+  "-mon",
+  `chardev=${OURS}-qmp,mode=control`,
+  "-device",
+  `usb-tablet,id=${OURS},bus=usb-bus.0`,
+];
 
-/** The port of a live screen. Undefined: it has none. */
-export function portOf({ args }: Settings): number | undefined {
-  const display = PATTERN.exec(args[placeOf(args) + 1] ?? "")?.[1];
-  return placeOf(args) < 0 || display === undefined ? undefined : BASE + Number(display);
+/** Where ours begin, and how many they are. */
+function placeOf(args: string[]): { at: number; count: number } | undefined {
+  const at = args.findIndex(
+    (one, nth) => one === "-vnc" && PATTERN.test(args[nth + 1] ?? "") && args[nth + 3]?.includes(`id=${OURS}`),
+  );
+  if (at >= 0) return { at, count: 4 };
+  const shared = args.findIndex((one, nth) => one === "-chardev" && PLACE.test(args[nth + 1] ?? ""));
+  return shared < 0 ? undefined : { at: shared, count: 6 };
 }
 
-/** With a live screen. QEMU cannot give one of a machine with a graphics accelerator, so that goes. */
-export function smoothed(before: Settings, display = FIRST + Math.floor(Math.random() * COUNT)): Settings {
-  if (portOf(before) !== undefined) return before;
-  const mark = isAccelerated(before) ? OURS_ACCELERATED! : OURS!;
+/** The way to a live screen. `isShared`: its pictures come from the graphics chip, and else all comes over VNC. */
+export type Way = { port: number; isShared: boolean };
+/** Undefined: it has none. */
+export function wayOf({ args }: Settings): Way | undefined {
+  const place = placeOf(args);
+  if (!place) return undefined;
+  const told = args[place.at + 1]!;
+  const isShared = place.count === 6;
+  return isShared
+    ? { port: Number(PLACE.exec(told)![1]), isShared }
+    : { port: BASE + Number(PATTERN.exec(told)![1]), isShared };
+}
+
+/**
+ * With a live screen. One with a graphics accelerator that draws where it can be read keeps that, if this Mac `canShare`.
+ * Of others QEMU can give the screen over VNC only without theirs, so that goes.
+ */
+export function smoothed(
+  before: Settings,
+  display = FIRST + Math.floor(Math.random() * COUNT),
+  canShare = false,
+): Settings {
+  if (wayOf(before)) return before;
+  if (canShare && before.hardware.length === 1 && SHARED.test(before.hardware[0]!))
+    return { ...before, args: [...before.args, ...sharedArguments(BASE + display)] };
+  const places = before.hardware.flatMap((one, at) => (isGl(one) ? [at] : []));
+  const mark = places.length > 0 ? `${OURS}-gl-${places.join("-")}` : OURS;
   return {
     args: [...before.args, ...argumentsOf(display, mark)],
     hardware: before.hardware.map((one) => one.replace("-gl", "")),
@@ -47,13 +84,19 @@ export function smoothed(before: Settings, display = FIRST + Math.floor(Math.ran
 
 /** As it was before. */
 export function unsmoothed({ args, hardware }: Settings): Settings {
-  const at = placeOf(args);
-  if (at < 0) return { args, hardware };
-  const wasAccelerated = args[at + 3]!.includes(`id=${OURS_ACCELERATED}`);
+  const place = placeOf(args);
+  if (!place) return { args, hardware };
+  const { at, count } = place;
+  if (wayOf({ args, hardware })!.isShared) return { args: args.toSpliced(at, count), hardware };
+  const places = ACCELERATED.exec(args[at + 3]!)?.[1]
+    ?.split("-")
+    .slice(1)
+    .map(Number);
+  const wasGl = (nth: number) => places !== undefined && (places.length === 0 || places.includes(nth));
   return {
-    args: args.toSpliced(at, 4),
-    hardware: hardware.map((one) =>
-      wasAccelerated ? one.replace(/^(virtio-(?:gpu|vga|ramfb))(?!-gl)/, "$1-gl") : one,
+    args: args.toSpliced(at, count),
+    hardware: hardware.map((one, nth) =>
+      wasGl(nth) ? one.replace(/^(virtio-(?:gpu|vga|ramfb))(?!-gl)/, "$1-gl") : one,
     ),
   };
 }

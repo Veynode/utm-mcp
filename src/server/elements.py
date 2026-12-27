@@ -259,6 +259,14 @@ def screen():
         return None
 
 
+def shell_size(bus, nodes):
+    """In Wayland only GNOME's own shell knows its places, and its window is as large as the screen."""
+    tops = [node for node in nodes if node.placed and not node.parent.parent]
+    look(bus, tops)
+    boxes = [node.box for node in tops if node.box]
+    return max(([box[2], box[3]] for box in boxes if box[0] == 0 and box[1] == 0 and box[2] > 0), default=None)
+
+
 def do(bus, node, action, value):
     if action == "invoke":
         if bus.tell(node.at, "Action", "DoAction", GLib.Variant("(i)", (0,))) is False:
@@ -295,7 +303,11 @@ def main(wanted):
     alike = {id(node) for node in hits}
     hits = [node for node in hits if not is_part(node, alike)]
     look(bus, hits)
-    shown = screen()
+    shown = screen() or shell_size(bus, nodes)
+    if not shown:
+        # Places on a screen of unknown size are of no use.
+        for node in hits:
+            node.placed = False
     action = wanted.get("action")
     hits = [node for node in hits if is_seen(node, shown) and (action in (None, "click") or action in able(node))]
     hits.sort(key=lambda node: node.name.lower() != name)

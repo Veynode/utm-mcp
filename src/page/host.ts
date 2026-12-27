@@ -26,11 +26,19 @@ const request = (method: string, params: Json) =>
 
 export const notify = (method: string, params: Json) => post({ method, params });
 
-/** Calls a tool of the App's own server. What went wrong is for the person to read. */
-export async function call<Result>(name: string, args: Json = {}): Promise<Result> {
-  const result = (await request("tools/call", { name, arguments: args })) as ToolResult;
+/** The tool itself says that it did not work: to ask once more changes nothing. */
+export class ToolError extends Error {}
+
+/** Calls a tool of the App's own server. What went wrong is for the person to read. `mostMs`: then none comes. */
+export async function call<Result>(name: string, args: Json = {}, mostMs?: number): Promise<Result> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const never = new Promise<never>((_, reject) => {
+    if (mostMs !== undefined) late = setTimeout(() => reject(new Error("No answer came")), mostMs);
+  });
+  const asked = request("tools/call", { name, arguments: args });
+  const result = (await Promise.race([asked, never]).finally(() => clearTimeout(late))) as ToolResult;
   const words = (result.content ?? []).map(({ text = "" }) => text).join("\n");
-  if (result.isError) throw new Error(words || "It did not work");
+  if (result.isError) throw new ToolError(words || "It did not work");
   return result.structuredContent as Result;
 }
 

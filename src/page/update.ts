@@ -11,6 +11,7 @@ export type Part =
   /** `x` and `y`: the place in it that points. */
   | { cursor: Box & { pixels: Uint8ClampedArray<ArrayBuffer> } };
 
+const RAW = 0;
 const TIGHT = 7;
 const SIZE = -308;
 const CURSOR = -314;
@@ -49,7 +50,8 @@ export class Updates {
       const [x, y, width, height] = [this.#number(2), this.#number(2), this.#number(2), this.#number(2)];
       const box = { x, y, width, height };
       const encoding = this.#number(4) | 0;
-      if (encoding === TIGHT) parts.push(this.#tight(box));
+      if (encoding === RAW) parts.push({ ...box, pixels: fromRaw(this.#take(width * height * 4)) });
+      else if (encoding === TIGHT) parts.push(this.#tight(box));
       else if (encoding === SIZE) {
         const [screens = 0] = this.#take(4);
         this.#take(16 * screens);
@@ -146,6 +148,17 @@ function addGradient(colors: Uint8Array, width: number): void {
     const between = isFirst || at < line ? 0 : colors[at - line - 3]!;
     colors[at] = colors[at]! + Math.max(0, Math.min(255, left + above - between));
   }
+}
+
+/** Blue comes first there, and nothing is said of how much one sees through it. All four at once, as it is much. */
+function fromRaw(data: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  const pixels = new Uint8ClampedArray(data);
+  const all = new Uint32Array(pixels.buffer);
+  for (let at = 0; at < all.length; at++) {
+    const one = all[at]!;
+    all[at] = 0xff000000 | (one & 0xff00) | ((one & 0xff) << 16) | ((one >> 16) & 0xff);
+  }
+  return pixels;
 }
 
 /** Blue comes first there. */

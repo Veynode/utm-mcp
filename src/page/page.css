@@ -1,38 +1,106 @@
-/* The colours are the host's (MCP Apps, `styles.variables`). Those here are for one that gives none. */
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@source "./view";
+@source "./components";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* The colours are the host's (MCP Apps, `styles.variables`). Those of shadcn/ui are for one that gives none. */
 :root {
-  --back: var(--color-background-primary, light-dark(#fff, #1a1a1a));
-  --soft: var(--color-background-secondary, light-dark(#f4f4f5, #2a2a2a));
-  --text: var(--color-text-primary, light-dark(#18181b, #fafafa));
-  --quiet: var(--color-text-secondary, light-dark(#71717a, #a1a1aa));
-  --line: var(--color-border-primary, light-dark(#e4e4e7, #363636));
-  --ring: var(--color-ring-primary, light-dark(#a1a1aa, #71717a));
-  --press: color-mix(in srgb, var(--text) 10%, transparent);
-  --mark: #0a84ff;
-  --ease: cubic-bezier(0.32, 0.72, 0, 1);
-  color-scheme: light dark;
+  --background: var(--color-background-primary, oklch(1 0 0));
+  --foreground: var(--color-text-primary, oklch(0.145 0 0));
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: var(--color-background-inverse, oklch(0.205 0 0));
+  --primary-foreground: var(--color-text-inverse, oklch(0.985 0 0));
+  --secondary: var(--color-background-tertiary, oklch(0.97 0 0));
+  --secondary-foreground: var(--foreground);
+  --muted: var(--color-background-secondary, oklch(0.97 0 0));
+  --muted-foreground: var(--color-text-secondary, oklch(0.556 0 0));
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--color-text-danger, oklch(0.577 0.245 27.325));
+  --border: var(--color-border-primary, oklch(0.922 0 0));
+  --input: var(--border);
+  /* Darker than that of shadcn/ui, which is hardly seen on white. */
+  --ring: var(--color-ring-primary, oklch(0.55 0 0));
+  --radius: 0.625rem;
+  --mark: #0071e3;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
+.dark {
+  --background: var(--color-background-primary, oklch(0.145 0 0));
+  --foreground: var(--color-text-primary, oklch(0.985 0 0));
+  --card: var(--color-background-primary, oklch(0.205 0 0));
+  --popover: var(--color-background-primary, oklch(0.205 0 0));
+  --primary: var(--color-background-inverse, oklch(0.922 0 0));
+  --primary-foreground: var(--color-text-inverse, oklch(0.205 0 0));
+  --secondary: var(--color-background-tertiary, oklch(0.269 0 0));
+  --muted: var(--color-background-secondary, oklch(0.269 0 0));
+  --muted-foreground: var(--color-text-secondary, oklch(0.708 0 0));
+  --destructive: var(--color-text-danger, oklch(0.704 0.191 22.216));
+  --border: var(--color-border-primary, oklch(1 0 0 / 10%));
+  --input: var(--color-border-primary, oklch(1 0 0 / 15%));
+  --ring: var(--color-ring-primary, oklch(0.556 0 0));
 }
 
-[hidden] {
-  display: none !important;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body {
+    @apply h-full;
+  }
+
+  body {
+    @apply flex flex-col overflow-hidden bg-background font-sans text-sm text-foreground antialiased;
+  }
+
+  header {
+    @apply flex h-12 flex-none items-center gap-2 border-b px-2 pointer-coarse:h-13;
+  }
+
+  /* The host's insets, set by the script: something of its own may lie over the foot. */
+  footer {
+    @apply relative flex flex-none flex-col items-center gap-2 px-3 pt-2 pb-[max(1rem,var(--bottom,0px))];
+  }
 }
 
-html,
-body {
-  height: 100%;
-}
-
-body {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--back);
-  color: var(--text);
-  font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
+/* What a finger is to hit is larger. */
+@media (pointer: coarse) {
+  [data-slot^="dropdown-menu-"][role^="menuitem"] {
+    min-height: 2.75rem;
+  }
 }
 
 /* In a conversation it has no height of its own, so it says one, and shows the screen alone. */
@@ -41,190 +109,17 @@ html[data-inline] body {
   height: 480px;
 }
 
-html[data-inline] :is(header, #tools) {
+html[data-inline] header {
   display: none;
+}
+
+html[data-inline] footer {
+  padding: 0;
 }
 
 /* A phone's keyboard leaves little room for the screen. */
-html[data-typing] body > header {
+html[data-typing] header {
   display: none;
-}
-
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-button:disabled {
-  opacity: 0.4;
-}
-
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
-svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-body > header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 44px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-#choice,
-#more {
-  height: 30px;
-  border-radius: 8px;
-}
-
-#choice {
-  min-width: 0;
-  gap: 4px;
-  padding: 0 8px 0 10px;
-  font-weight: 600;
-}
-
-#more {
-  flex: none;
-  width: 32px;
-}
-
-#choice span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#choice small {
-  flex: none;
-  margin-left: 2px;
-  color: var(--quiet);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-#choice svg {
-  width: 14px;
-  height: 14px;
-  color: var(--quiet);
-  transition: rotate 0.2s var(--ease);
-}
-
-#choice[aria-expanded="true"] svg {
-  rotate: 180deg;
-}
-
-:is(#choice, #more, #tools button:not(#stick)) {
-  transition:
-    background-color 0.15s,
-    color 0.15s,
-    opacity 0.15s,
-    scale 0.15s var(--ease);
-}
-
-:is(#choice, #more, #tools button:not(#stick)):not(:disabled):active {
-  scale: 0.94;
-}
-
-:is(#choice, #more, #tools button):is([aria-expanded="true"], [aria-pressed="true"]) {
-  background: var(--press);
-}
-
-/* A finger would leave it behind. */
-@media (hover: hover) {
-  :is(#choice, #more, #tools button):not(:disabled):hover {
-    background: var(--press);
-  }
-}
-
-[popover] {
-  position: fixed;
-  inset: auto;
-  min-width: 200px;
-  max-height: calc(100vh - 60px);
-  padding: 5px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--back);
-  color: inherit;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
-  opacity: 0;
-  scale: 0.96;
-  transition:
-    opacity 0.12s,
-    scale 0.12s,
-    overlay 0.12s allow-discrete,
-    display 0.12s allow-discrete;
-}
-
-[popover]:popover-open {
-  opacity: 1;
-  scale: 1;
-  transition-duration: 0.18s;
-  transition-timing-function: var(--ease);
-}
-
-@starting-style {
-  [popover]:popover-open {
-    opacity: 0;
-    scale: 0.96;
-  }
-}
-
-[role="menu"] button {
-  display: flex;
-  width: 100%;
-  min-height: 30px;
-  justify-content: flex-start;
-  padding: 0 10px;
-  border-radius: 6px;
-  text-align: left;
-}
-
-[role="menu"] button:not(:disabled):is(:hover, :focus-visible) {
-  outline: none;
-  background: var(--soft);
-}
-
-[role="menu"] button svg {
-  width: 14px;
-  height: 14px;
-}
-
-[role="menu"] button svg.off {
-  visibility: hidden;
-}
-
-[role="menu"] :is(kbd, small) {
-  margin-left: auto;
-  padding-left: 24px;
-  color: var(--quiet);
-  font: inherit;
-  font-size: 13px;
-}
-
-[role="menu"] hr {
-  margin: 5px 8px;
-  border: 0;
-  border-top: 1px solid var(--line);
 }
 
 /* It scrolls once the screen is larger than the room for it. */
@@ -248,21 +143,22 @@ main {
 }
 
 #screen {
+  /* What is on it says its place in parts of it (`pad.ts`). */
+  container-type: size;
   overflow: hidden;
   border-radius: 6px;
   background: #000;
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow: 0 0 0 1px var(--border);
   transition: opacity 0.25s;
 }
 
 /* The connection is gone, and this is the last that was seen. */
-#screen[inert] {
+#screen[data-faint] {
   opacity: 0.35;
 }
 
 @starting-style {
-  #screen,
-  #words {
+  #screen {
     opacity: 0;
   }
 }
@@ -277,28 +173,38 @@ main {
   -webkit-touch-callout: none;
 }
 
+/* The keys go there now. */
+#screen:has(> canvas:focus-visible) {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* A finger that passes by in a conversation scrolls that. */
+html[data-inline] #screen > canvas:not(:focus) {
+  touch-action: pan-y;
+}
+
 #drawing {
   cursor: crosshair;
 }
 
 /* Its point is at the place: `pad.ts` moves the picture of it by so much. */
 #pointer {
+  top: 0;
+  left: 0;
   pointer-events: none;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
+  /* A layer of its own, without a filter: else Safari on an iPhone leaves a trail of it where it went. */
+  will-change: transform;
 }
 
 #pointer > * {
   display: block;
-  margin: -1px;
+  max-width: none;
 }
 
 #pointer svg {
   width: 20px;
   height: 20px;
-}
-
-#pointer img {
-  margin: 0;
+  margin: -1px;
 }
 
 #picked {
@@ -348,219 +254,14 @@ main {
   pointer-events: none;
 }
 
+/* In one place, so that what is said has its own height also where that is more than there is room for. */
+#room,
 #words {
-  position: absolute;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  max-width: 320px;
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--back);
-  color: var(--quiet);
-  text-align: center;
-  transition: opacity 0.25s;
+  grid-area: 1 / 1;
 }
 
-#busy {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--line);
-  border-top-color: var(--quiet);
-  border-radius: 50%;
-  animation: busy 0.8s linear infinite;
-}
-
-@keyframes busy {
-  to {
-    rotate: 1turn;
-  }
-}
-
-#actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-#words button {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--back);
-  color: var(--text);
-  font-weight: 500;
-}
-
-#words button:hover {
-  background: var(--soft);
-}
-
-/* The host's insets, set by the script: something of its own may lie over the foot. */
-footer {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px max(16px, var(--bottom, 0px));
-}
-
-html[data-inline] footer {
-  padding: 0;
-}
-
-#over {
-  position: absolute;
-  bottom: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 16px);
-  pointer-events: none;
-}
-
-#captured {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--back);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
-  white-space: nowrap;
-  pointer-events: auto;
-  transition:
-    opacity 0.25s,
-    translate 0.25s var(--ease);
-}
-
-@starting-style {
-  #captured {
-    opacity: 0;
-    translate: 0 10px;
-  }
-}
-
-#captured canvas {
-  max-width: 56px;
-  max-height: 48px;
-  border-radius: 6px;
-}
-
-#captured p {
-  margin: 0 6px 0 4px;
-}
-
-#captured button {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 9px;
-  background: var(--soft);
-}
-
-#captured #drop {
-  width: 32px;
-  padding: 0;
-  background: none;
-  color: var(--quiet);
-}
-
-@media (max-width: 429px) {
-  #captured {
-    font-size: 13px;
-  }
-
-  #captured p {
-    display: none;
-  }
-
-  #captured button {
-    padding: 0 8px;
-  }
-
-  #captured canvas {
-    max-width: 40px;
-  }
-}
-
-@media (max-width: 379px) {
-  #captured canvas {
-    display: none;
-  }
-}
-
-#toast {
-  max-width: 100%;
-  padding: 7px 12px;
-  border-radius: 9px;
-  background: var(--text);
-  color: var(--back);
-  overflow-wrap: anywhere;
-  opacity: 0;
-  translate: 0 6px;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity 0.2s,
-    translate 0.2s var(--ease),
-    visibility 0.2s;
-}
-
-#toast.on {
-  opacity: 1;
-  translate: 0 0;
-  visibility: visible;
-}
-
-#tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--soft);
-}
-
-#tools button {
-  min-width: 32px;
-  height: 32px;
-  border-radius: 10px;
-}
-
-#tools button.words {
-  padding: 0 10px;
-}
-
-@media (pointer: coarse) {
-  #tools button,
-  #captured button {
-    min-width: 40px;
-    height: 40px;
-  }
-
-  body > header {
-    height: 48px;
-  }
-
-  #choice,
-  #more {
-    height: 44px;
-  }
-
-  #more {
-    width: 44px;
-  }
-
-  [role="menu"] button,
-  #words button {
-    min-height: 44px;
-  }
+#words {
+  z-index: 1;
 }
 
 /* With a touchpad, on a phone: the screen above in its own shape, a row of tools, the pad, and a row of keys. */
@@ -569,8 +270,10 @@ html:not([data-pad]) :is(#pad, #keys) {
 }
 
 html[data-pad] main {
-  flex: none;
+  /* Smaller only where there is no room else for the rows below it. */
+  flex: 0 1 auto;
   width: 100%;
+  min-height: 80px;
   max-height: 60%;
   aspect-ratio: var(--shape, 16 / 10);
   overflow: hidden;
@@ -586,49 +289,30 @@ html[data-pad] footer {
   padding: 4px 8px;
 }
 
-html[data-pad] #tools {
-  width: 100%;
-  gap: 0;
-  padding: 0;
-  background: none;
-}
-
-html[data-pad] #tools .gap {
-  flex: 1;
-}
-
-html[data-pad] #tools button {
-  width: 44px;
-  min-width: 40px;
-  height: 44px;
-  flex-shrink: 1;
-}
-
-html[data-pad] #tools button.words {
-  width: auto;
-  padding: 0 12px;
-}
-
-html[data-pad] #tools button svg {
-  width: 20px;
-  height: 20px;
-}
-
 #pad,
 #keys,
-#tools {
+footer {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-html[data-pad] #tools #stick {
+#stick {
   position: relative;
-  border: 1px solid var(--line);
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--border);
   border-radius: 50%;
-  background: var(--soft);
+  background: var(--muted);
   touch-action: none;
+}
+
+#stick:disabled {
+  opacity: 0.5;
 }
 
 #stick::before,
@@ -636,7 +320,7 @@ html[data-pad] #tools #stick {
   position: absolute;
   width: 5px;
   height: 5px;
-  border: solid var(--quiet);
+  border: solid var(--muted-foreground);
   border-width: 1.5px 0 0 1.5px;
   content: "";
   rotate: 45deg;
@@ -657,15 +341,10 @@ html[data-pad] #tools #stick {
   width: 28px;
   height: 28px;
   place-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 50%;
-  background: var(--back);
+  background: var(--background);
   transition: translate 0.15s;
-}
-
-html[data-pad] #tools #stick svg {
-  width: 16px;
-  height: 16px;
 }
 
 #pad {
@@ -674,17 +353,17 @@ html[data-pad] #tools #stick svg {
   min-height: 0;
   margin: 0 8px;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: linear-gradient(var(--soft), color-mix(in srgb, var(--soft), var(--text) 6%));
-  color: var(--quiet);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.4);
+  background: color-mix(in oklab, var(--muted) 60%, var(--background));
+  color: var(--muted-foreground);
   container-type: size;
   font-size: 12px;
   touch-action: none;
 }
 
 #pad[inert] {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 
 #pad span {
@@ -700,11 +379,12 @@ html[data-pad] #tools #stick svg {
   bottom: 0;
   width: 50%;
   height: 64px;
+  border-top: 1px solid var(--border);
   touch-action: none;
 }
 
 #pad button:active {
-  background: color-mix(in srgb, transparent, var(--text) 8%);
+  background: color-mix(in oklab, transparent, var(--foreground) 8%);
 }
 
 #left {
@@ -713,16 +393,7 @@ html[data-pad] #tools #stick svg {
 
 #right {
   right: 0;
-}
-
-#right::before {
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 0;
-  width: 1px;
-  background: var(--line);
-  content: "";
+  border-left: 1px solid var(--border);
 }
 
 /* Above a keyboard there is room for the fingers only. */
@@ -743,35 +414,6 @@ html[data-pad] #tools #stick svg {
   touch-action: pan-x;
 }
 
-#keys button,
-.pairs button,
-.caps button,
-.rows button {
-  height: 40px;
-  border-radius: 9px;
-  background: var(--soft);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-#keys button {
-  flex: none;
-  min-width: 44px;
-  padding: 0 12px;
-}
-
-:is(#keys, .pairs, .caps, .rows) button:active {
-  background: var(--line);
-}
-
-#keys button[aria-pressed="true"] {
-  background: var(--text);
-  color: var(--back);
-}
-
-#keys .recent {
-  color: var(--quiet);
-}
-
 /* On its side there is room for the pad beside the screen. */
 @media (width >= 600px) {
   html[data-pad] body {
@@ -779,7 +421,7 @@ html[data-pad] #tools #stick svg {
     grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(300px, 36%);
   }
 
-  html[data-pad] :is(body > header, #keys) {
+  html[data-pad] :is(header, #keys) {
     grid-column: 1 / -1;
   }
 
@@ -791,6 +433,10 @@ html[data-pad] #tools #stick svg {
     aspect-ratio: auto;
   }
 
+  #keys {
+    grid-row: 4;
+  }
+
   html[data-pad] footer {
     grid-row: 2;
     grid-column: 2;
@@ -800,124 +446,16 @@ html[data-pad] #tools #stick svg {
     grid-row: 3;
     grid-column: 2;
   }
-}
 
-dialog {
-  width: min(520px, 100%);
-  max-width: none;
-  max-height: min(85%, 640px);
-  margin: auto;
-  padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: var(--border-radius-lg, 16px);
-  background: var(--back);
-  color: var(--text);
-}
-
-dialog:focus {
-  outline: none;
-}
-
-dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
-}
-
-@media (width < 600px) {
-  dialog {
-    margin-bottom: 0;
-    border-width: 1px 0 0;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
+  #rows {
+    position: absolute;
   }
 }
 
-dialog > header {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 6px 6px 16px;
-  border: 0;
-  background: var(--back);
-}
-
-dialog > header button {
-  width: 44px;
-  height: 44px;
-}
-
-dialog h2 {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-dialog h3 {
-  margin: 14px 0 6px;
-  color: var(--quiet);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-dialog .inside {
-  padding: 0 16px max(16px, var(--bottom, 0px));
-}
-
-dialog h3:first-child {
-  margin-top: 0;
-}
-
-.pairs,
-.caps,
-.rows {
-  display: grid;
-  gap: 6px;
-}
-
-.pairs {
-  grid-template-columns: 1fr 1fr;
-}
-
-.caps {
-  grid-template-columns: repeat(6, 1fr);
-}
-
-.pairs button {
-  min-width: 0;
-  justify-content: space-between;
-  padding: 0 10px;
-  text-align: left;
-}
-
-.rows button {
-  justify-content: flex-start;
-  min-height: 44px;
-  padding: 0 12px;
-  text-align: left;
-}
-
-.pairs small {
-  flex: none;
-  color: var(--quiet);
-  font-size: 12px;
-}
-
-dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px 20px;
-}
-
-dd {
-  color: var(--quiet);
-  text-align: right;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *:not([data-slot="spinner"]) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition: none !important;
   }
 }

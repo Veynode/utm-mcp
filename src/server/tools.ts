@@ -9,17 +9,35 @@ import {
 import { z } from "zod";
 
 import { version } from "../../package.json";
-import { type Machine, type Machines, PORTS, type Power, POWERS, type Said, type Snapshots } from "../messages";
+import {
+  type Change,
+  type Chosen,
+  type Machine,
+  type Machines,
+  type Opened,
+  PORTS,
+  type Power,
+  type Powered,
+  POWERS,
+  type Said,
+  type Snapshot,
+  type Snapshots,
+  toShow,
+} from "../messages";
 import logo from "./logo.svg" with { type: "text" };
-import { act, STEP } from "./act";
-import { clickElement, ELEMENTS, findElements, isLinux } from "./elements";
+import { act, STEP, StepError } from "./act";
+import { textOf, withMore } from "./answers";
+import { clickElement, ELEMENTS, findElements, forgetSystems, isLinux } from "./elements";
+import { choose, Extras } from "./extras";
 import type { Ask } from "./helper";
 import type { Live } from "./live";
 import { MissingError } from "./missing";
+import { PASSED } from "./passed";
 import type { Screens } from "./screens";
-import { portOf, settingsOf } from "./settings";
+import { settingsOf, wayOf } from "./settings";
 import { unseen } from "./unseen";
-import { toldBy, type Utm } from "./utm";
+import { isSame, type Options, toldBy, type Utm } from "./utm";
+import type { Eyes } from "./video";
 
 /** The tools of utm-mcp that together do what `act` does. */
 const ACTING = ["click", "type_text", "press_keys", "mouse"];
@@ -30,15 +48,40 @@ const LOGO = {
   mimeType: "image/svg+xml",
   sizes: ["any"],
 };
-/** Systems that are ready to use once `create_vm` answers. Without a name it is such a one too. */
-const READY = new Set(["ubuntu", "debian", "fedora"]);
+/** Those that may leave a machine off, which then has its own settings back. */
+const ENDING = new Set(["stop_vm", "end_sandbox", "restore_snapshot", "wait_for_vm"]);
+/** So long the guest agent of one that was started once more may take. */
+const AGENT_SECONDS = 120;
+/** After these a machine may be off, or new, that has our settings. */
+const LISTING = new Set(["list_vms", "clone_vm"]);
+/** After these a name may be another machine's. */
+const NAMING = new Set(["create_vm", "clone_vm", "delete_vm", "configure_vm"]);
+/** These change a machine as a whole. */
+const WHOLE = new Set([
+  "start_vm",
+  "stop_vm",
+  "delete_vm",
+  "clone_vm",
+  "configure_vm",
+  "start_sandbox",
+  "end_sandbox",
+  "create_snapshot",
+  "restore_snapshot",
+]);
+const isBusy = (name: string) =>
+  `Something is being done with ${name} as a whole just now, such as a start or a snapshot. Try again once that is done`;
+/** One that is off has no screen. */
+const ON = new Set(["started", "starting", "resuming"]);
 /** So often while a machine starts, for its window is to be gone before it is noticed. */
 const SOON_MS = 60;
 /** A client waits for the first answer, and utm-mcp is there at once or not at all. */
 const START_MS = 5000;
 
-const INSTRUCTIONS =
-  "The person can see and use a virtual machine here too: show_vm opens its screen beside the conversation. Call it when you begin to work in one that they want to follow. They may do something there meanwhile, so look before you click.";
+const INSTRUCTIONS = [
+  "The person can see and use a virtual machine here too: show_vm opens its screen beside the conversation. Call it when you begin to work on the screen of one, so that they can follow and help. They may do something there meanwhile, so look before you click.",
+  "To use a machine's screen call act: click, type, press, drag, scroll, several steps in one call, answered with a screenshot, in Windows and Linux. It needs the live screen that start_vm gives. click, type_text, press_keys and mouse are for machines without one, such as those with macOS.",
+  "find_elements and click_element work in Linux desktops too. Calls in one message may run one after the other: begin long commands with wait_seconds 0 and get their results with check_command.",
+].join("\n\n");
 
 const forPage = { ui: { visibility: ["app"] } };
 const ticket = z.string();
@@ -59,29 +102,20 @@ const orMissing =
       return answer(error.message, { machines: [], missing: error.missing } satisfies Machines);
     });
 
-const isOne = (wanted: string) => (one: Machine) =>
-  one.id.toLowerCase() === wanted.toLowerCase() || one.name.toLowerCase() === wanted.toLowerCase();
-
-const powers: Record<
-  Exclude<Power, "restart" | "undo" | "window">,
-  (vm: string, snapshot?: string) => [name: string, args: Record<string, unknown>]
-> = {
-  start: (vm) => ["start_vm", { vm }],
-  try: (vm) => ["start_vm", { vm, disposable: true }],
-  // The page sees for itself when it is off.
-  "shut-down": (vm) => ["stop_vm", { vm, method: "request", wait_seconds: 0 }],
-  "power-off": (vm) => ["stop_vm", { vm, method: "force", wait_seconds: 0 }],
-  snapshot: (vm) => ["create_snapshot", { vm }],
-  "roll-back": (vm, snapshot) => ["restore_snapshot", { vm, snapshot }],
+/** The tool of utm-mcp that each needs. It may be told to leave some out. */
+const NEEDED: Record<Exclude<Power, "window">, string> = {
+  start: "start_vm",
+  try: "start_vm",
+  "shut-down": "stop_vm",
+  "power-off": "stop_vm",
+  restart: "stop_vm",
+  pause: "stop_vm",
+  snapshot: "create_snapshot",
+  "snapshot-off": "create_snapshot",
+  "roll-back": "restore_snapshot",
 };
-
-/** Most snapshots are of the disks alone, which UTM changes only while the machine is off. */
-async function rollBackOff(utm: Utm, vm: string, args: Record<string, unknown>, error: Error): Promise<void> {
-  if (!error.message.includes("must be stopped")) throw error;
-  await utm.ask("stop_vm", { vm, method: "force", wait_seconds: 30 });
-  await utm.ask("restore_snapshot", args);
-  await utm.ask("start_vm", { vm });
-}
+/** Turned off it is off in a moment. */
+const OFF_SECONDS = 30;
 
 export async function utmServer(
   utm: Utm,
@@ -89,10 +123,12 @@ export async function utmServer(
   live: Live,
   ask: Ask,
   page: () => Promise<string>,
+  eyes: Pick<Eyes, "find">,
 ): Promise<McpServer> {
   const late = sleep(START_MS, undefined, { ref: false });
   // Without it the page still opens, and says what is missing.
-  const known = await Promise.race([utm.tools().catch(() => undefined), late]);
+  const listing = utm.tools().catch(() => undefined);
+  const known = await Promise.race([listing, late]);
   const server = new McpServer(
     { name: "utm", title: "UTM", version, icons: [LOGO] },
     { instructions: [INSTRUCTIONS, known?.instructions].filter(Boolean).join("\n\n") },
@@ -114,10 +150,22 @@ export async function utmServer(
     start_vm: ["vm", SOON_MS],
     // May take an hour.
     create_vm: ["name", 1000],
+    // They may turn it off for that, and start it again.
+    start_sandbox: ["vm", 1000],
+    end_sandbox: ["vm", 1000],
   };
 
+  const extras = new Extras(utm, ask);
   /** The one that the person or the agent used last, by its name or id. */
   let current: string | undefined;
+  /** Those that keep nothing of what is changed in them now. */
+  const passing = new Set<string>();
+  /** What pages are doing with a machine as a whole, by its id. Two of those at once would get in each other's way. */
+  const deeds = new Map<string, Power>();
+  /** Those that a tool of the agent changes as a whole now: it may have one off for a moment, and starts it again. */
+  const theirs: string[] = [];
+  /** One that shuts down may be asked to do so once more, or be turned off. */
+  const deedOf = (id: string) => (deeds.get(id) === "shut-down" ? undefined : deeds.get(id));
 
   /** All that utm-mcp has, as it has them. */
   let isPassedOn = false;
@@ -128,16 +176,22 @@ export async function utmServer(
     // What utm-mcp was told to leave out is not brought in again by another door.
     mayAct = ACTING.every((name) => tools.some((tool) => tool.name === name));
     if (mayAct) registerAct();
-    for (const { name, title, description, inputSchema, annotations } of tools)
+    for (const { name, title, description, inputSchema, annotations } of tools) {
+      const { more = "", turned, instead, ...passed } = PASSED[name] ?? {};
+      const told = passed.annotations ?? annotations;
       server.registerTool(
         name,
         {
           ...(title !== undefined && { title }),
-          ...(description !== undefined && { description: description + (ELEMENTS[name] ?? "") }),
-          ...(annotations !== undefined && { annotations }),
+          ...(description !== undefined && { description: description + more + (ELEMENTS[name] ?? "") }),
+          ...(told !== undefined && { annotations: told }),
           inputSchema: fromJsonSchema<Record<string, unknown>>(inputSchema as JsonSchemaType),
         },
         async (given, { mcpReq }) => {
+          const busy = typeof given.vm === "string" ? utm.known(given.vm) : undefined;
+          if (busy && WHOLE.has(name) && deedOf(busy.id)) throw new Error(isBusy(busy.name));
+          const isWhole = busy !== undefined && WHOLE.has(name);
+          if (isWhole) theirs.push(busy.id);
           if (typeof given.vm === "string") current = given.vm;
           const token = mcpReq._meta?.progressToken;
           const onprogress: RequestOptions["onprogress"] = (progress) =>
@@ -146,37 +200,83 @@ export async function utmServer(
               .catch(() => {});
           try {
             const { signal } = mcpReq;
+            const options = token === undefined ? { signal } : { signal, onprogress };
             if (name in ELEMENTS && typeof given.vm === "string" && (await isLinux(utm, given.vm)))
               return await (name === "find_elements" ? findElements : clickElement)(utm, given.vm, given, signal);
-            const doIt = () => utm.call(name, given, token === undefined ? { signal } : { signal, onprogress });
+            if (instead) return await instead(utm, given, options);
+            const doIt = () => utm.call(name, given, options);
             const [named, everyMs] = starting[name] ?? [];
             const wanted = named !== undefined && given[named];
-            if (typeof wanted !== "string") return await doIt();
-            return await unseen(ask, wanted, everyMs!, () =>
-              name === "start_vm" ? live.start(wanted, doIt) : create(wanted, given.os, doIt),
-            );
+            if (typeof wanted === "string")
+              return await unseen(ask, wanted, everyMs!, () => {
+                if (name === "start_vm") return start(wanted, given.disposable === true, doIt);
+                return name === "create_vm" ? create(wanted, doIt, options) : doIt();
+              });
+            const done = await doIt();
+            return turned ? turned(done) : done;
           } finally {
+            if (isWhole) theirs.splice(theirs.indexOf(busy.id), 1);
+            if (NAMING.has(name)) forgetSystems();
+            if (ENDING.has(name) || LISTING.has(name)) void look(ENDING.has(name) ? given.vm : undefined);
             screens.hurry();
           }
         },
       );
+    }
   }
-  /** A new one starts by itself. Where it is ready afterwards, it is started again with a live screen. */
-  async function create(name: string, os: unknown, doIt: () => Promise<CallToolResult>): Promise<CallToolResult> {
-    live.leave(name);
-    const done = await doIt();
-    if (done.isError || (typeof os === "string" && !READY.has(os))) return done;
+  /** Whatever is off has its own settings back, and first of all the one that was `ended`. */
+  async function look(ended: unknown): Promise<void> {
     try {
-      const one = (await utm.machines()).find(isOne(name));
-      if (one?.status === "started") await restart(one.id);
+      told(await utm.glance());
+      const one = typeof ended === "string" ? utm.known(ended) : undefined;
+      if (one) live.giveBack(one.id);
     } catch (error) {
       console.error(error);
     }
+  }
+  async function start(vm: string, isPassing: boolean, doIt: () => Promise<CallToolResult>): Promise<CallToolResult> {
+    const done = await live.start(vm, doIt);
+    const one = utm.known(vm);
+    // One that runs already goes on as it is, and so does one that was paused.
+    if (!one || done.isError || / is already |^Resumed /.test(textOf(done))) return done;
+    screens.forget(one.id);
+    if (isPassing) passing.add(one.id);
+    else passing.delete(one.id);
     return done;
   }
+  /** A new one starts by itself. Once all in it is set up, it is started again with a live screen. */
+  async function create(name: string, doIt: () => Promise<CallToolResult>, options: Options): Promise<CallToolResult> {
+    live.leave(name);
+    const done = await doIt();
+    // Else a system is installed in it, or its packages are, and it is not to be disturbed.
+    if (done.isError || !/It's running and set up after \d+s/.test(textOf(done))) return done;
+    // That takes a minute or two more, which whoever calls may not have.
+    if (utm.isHurried || options.signal?.aborted)
+      return withMore(done, "It has no live screen yet, for act and show_vm: stop_vm and then start_vm give it one.");
+    try {
+      const one = (await utm.machines()).find(isSame(name));
+      if (one?.status !== "started") return done;
+      await restart(one.id);
+      const given = { vm: one.id, until: "agent", wait_seconds: AGENT_SECONDS };
+      const { isError } = await utm.call("wait_for_vm", given, options);
+      const now = isError
+        ? "it does not answer yet: wait_for_vm until agent before you go on."
+        : "its guest agent answers again.";
+      return withMore(done, `It was started once more to give it a live screen for show_vm and act, and ${now}`);
+    } catch (error) {
+      console.error(error);
+      const why = error instanceof Error ? error.message : String(error);
+      return withMore(
+        done,
+        `Then it was to start once more, for a live screen, and that did not work: ${why}\nLook with get_vm whether it runs, and start it with start_vm if it does not.`,
+      );
+    }
+  }
   const restart = async (vm: string) => {
+    const isPassing = passing.has(vm);
     await live.stop(vm);
-    toldBy(await live.start(vm, () => utm.call("start_vm", { vm })));
+    toldBy(await start(vm, false, () => utm.call("start_vm", { vm, ...(isPassing && { disposable: true }) })));
+    if (isPassing) passing.add(vm);
   };
   const registerAct = () =>
     server.registerTool(
@@ -184,7 +284,7 @@ export async function utmServer(
       {
         title: "Use the virtual machine",
         description:
-          'Does steps on the screen of a machine, one after the other, and answers with a screenshot. Put all you can foresee into one call. A step does one thing: { click: "OK" }, { click: [640, 380], count: 2 }, { move: [200, 90] }, { drag: [[100, 100], [400, 300]] }, { scroll: [600, 400], down: 5 }, { type: "hello" }, { press: "ctrl+s" }, { wait: 2 }. It stops at the first that fails. Unlike click and mouse it can drag, hover and scroll in Linux too, and is quick. Only for a machine with a live screen, which start_vm gives it.',
+          'Does steps on the screen of a machine, one after the other, and answers with a screenshot. Put all you can foresee into one call. A step does one thing: { click: "OK" }, { click: [640, 380], count: 2 }, { move: [200, 90] }, { drag: [[100, 100], [400, 300]] }, { scroll: [600, 400], down: 5 }, { type: "hello" }, { press: "ctrl+s" }, { wait: 2 }. It stops at the first that fails. A text has to be on the screen just once, or alone on its line. type uses the keys of a US keyboard: in a machine with another layout take type_text. Unlike click and mouse it can drag, hover and scroll in Linux too, and is quick. Only for a machine with a live screen, which start_vm gives it.',
         inputSchema: z.object({
           vm: z.string().describe("Name or id"),
           steps: z.array(STEP).min(1).max(50),
@@ -192,42 +292,68 @@ export async function utmServer(
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async ({ vm, steps }, { mcpReq }) => {
-        const one = (await utm.machines()).find(isOne(vm));
+        const one = (await utm.ready()).find(isSame(vm));
         if (!one) throw new Error(`There is no virtual machine ${vm}`);
         if (one.protected) throw new Error(`${one.name} is protected: it can only be looked at`);
         if (one.status !== "started") throw new Error(`${one.name} does not run: start_vm starts it`);
-        const port = portOf(await settingsOf(ask, one.id));
-        if (port === undefined)
+        const way = wayOf(await settingsOf(ask, one.id));
+        if (!way)
           throw new Error(
             `${one.name} was started without a live screen. The person can start it again with one in show_vm, or you with stop_vm and start_vm. Until then: click, type_text, press_keys`,
           );
         current = one.id;
-        await act(utm, one.id, port, steps, mcpReq.signal);
-        return utm.call("screenshot", { vm: one.id, wake: false }, { signal: mcpReq.signal });
+        const { signal } = mcpReq;
+        const why = await act(utm, one.id, way, steps, signal, () => eyes.find(ask, one.id)).then(
+          () => undefined,
+          (error: unknown) => {
+            if (error instanceof StepError && !signal.aborted) return error.message;
+            throw error;
+          },
+        );
+        const picture = await utm.call("screenshot", { vm: one.id, wake: false }, { signal });
+        if (why === undefined) return picture;
+        // Not as an error: a client may keep the picture of one from the agent, which has to see where it stands.
+        return { content: [{ type: "text", text: `${why}\nThis is the screen now:` }, ...picture.content] };
       },
     );
   if (known) passOn(known);
+  else void listing.then((all) => all && passOn(all)).catch(console.error);
 
-  const told = (machines: Machine[]): Machines => ({
-    machines,
-    shown: current === undefined ? undefined : machines.find(isOne(current))?.id,
-  });
+  const told = (machines: Machine[]): Machines => {
+    for (const { id, status } of machines)
+      if (status === "stopped") {
+        passing.delete(id);
+        extras.forget(id);
+        screens.forget(id);
+      }
+    const all = machines.map((one) => ({
+      ...one,
+      protected: one.protected || !mayAct,
+      ...(passing.has(one.id) && { isPassing: true }),
+      ...(deeds.has(one.id) && { busy: deeds.get(one.id)! }),
+    }));
+    live.saw(all);
+    return {
+      machines: all,
+      shown: current === undefined ? undefined : machines.find(isSame(current))?.id,
+    };
+  };
 
   server.registerTool(
     "show_vm",
     {
       title: "Virtual machine",
       description:
-        "Shows the person the screen of a UTM virtual machine, which they can use there, and lists the machines there are. It starts none: start_vm does. To see and use one yourself: screenshot, find_text, click, type_text and the others.",
+        "Shows the person the screen of a UTM virtual machine, which they can use there, and lists the machines there are. It starts none: start_vm does. To see one yourself: screenshot, find_text. To use its screen: act.",
       inputSchema: z.object({ vm: z.string().optional().describe("Name or id. Without it: the one in use") }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
     orMissing(async (given) => {
-      const machines = await utm.machines();
+      const machines = await utm.glance();
       if (!isPassedOn) passOn(await utm.tools());
       if (given.vm !== undefined) {
-        if (!machines.some(isOne(given.vm))) throw new Error(`There is no virtual machine ${given.vm}`);
+        if (!machines.some(isSame(given.vm))) throw new Error(`There is no virtual machine ${given.vm}`);
         current = given.vm;
       }
       const lines = machines.map(
@@ -247,9 +373,39 @@ export async function utmServer(
       _meta: forPage,
     },
     orMissing(async () => {
-      const machines = await utm.machines();
+      const machines = await utm.glance();
       if (!isPassedOn) passOn(await utm.tools());
       return answer("", told(machines));
+    }),
+  );
+
+  const watch = async (id: string) => {
+    const one = utm.known(id) ?? (await utm.machines()).find(isSame(id));
+    if (!one) throw new Error("There is no such virtual machine any more");
+    current = one.id;
+    return screens.ticket({ ...one, protected: one.protected || !mayAct });
+  };
+
+  // One way there and back for all that a page begins with.
+  server.registerTool(
+    "open",
+    {
+      description: "The virtual machines there are, and where the page gets the screen of one",
+      inputSchema: z.object({ id: id.optional() }),
+      annotations: { readOnlyHint: true },
+      _meta: forPage,
+    },
+    orMissing(async (given) => {
+      const machines = await utm.glance();
+      if (!isPassedOn) passOn(await utm.tools());
+      if (given.id !== undefined && machines.some(isSame(given.id))) current = given.id;
+      const opened: Opened = told(machines);
+      const shown = toShow(machines, given.id ?? opened.shown);
+      if (shown && ON.has(shown.status)) opened.watch = await watch(shown.id);
+      // It may have been left with ours, such as when the computer was turned off.
+      else if (shown?.status === "stopped" && !opened.machines.find(isSame(shown.id))!.protected)
+        live.giveBack(shown.id);
+      return answer("", opened);
     }),
   );
 
@@ -261,12 +417,7 @@ export async function utmServer(
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
-    async (given) => {
-      const one = utm.known(given.id) ?? (await utm.machines()).find(isOne(given.id));
-      if (!one) throw new Error("There is no such virtual machine any more");
-      current = one.id;
-      return answer("Ready", await screens.ticket({ ...one, protected: one.protected || !mayAct }));
-    },
+    async (given) => answer("Ready", await watch(given.id)),
   );
 
   // For a page that is not on this computer: its host carries what the connection does for others.
@@ -274,12 +425,12 @@ export async function utmServer(
     "hear",
     {
       description: "What is new on the screen that the page watches, once there is something",
-      inputSchema: z.object({ ticket, seen: count, leave: z.boolean().optional() }),
+      inputSchema: z.object({ ticket, seen: count, after: count.optional(), leave: z.boolean().optional() }),
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
     async (given) => {
-      if (!given.leave) return answer("", await screens.hear(given.ticket, given.seen));
+      if (!given.leave) return answer("", await screens.hear(given.ticket, given.seen, given.after));
       screens.leave(given.ticket);
       return answer("", {});
     },
@@ -313,7 +464,11 @@ export async function utmServer(
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
-    async (given) => answer("", await utm.ask<Snapshots>("list_snapshots", { vm: given.id })),
+    async (given) => {
+      const one = (await utm.ready()).find(isSame(given.id));
+      if (!one) throw new Error("There is no such virtual machine any more");
+      return answer("", { snapshots: (await ask({ do: "snapshots", vm: one.id })) as Snapshot[] } satisfies Snapshots);
+    },
   );
 
   server.registerTool(
@@ -325,32 +480,166 @@ export async function utmServer(
       annotations: { destructiveHint: true },
       _meta: forPage,
     },
+    async (given) => answer("Done", await power(given.id, given.do, given.snapshot)),
+  );
+
+  server.registerTool(
+    "devices",
+    {
+      description: "The USB devices, discs and shared folder of a virtual machine",
+      inputSchema: z.object({ id }),
+      annotations: { readOnlyHint: true },
+      _meta: forPage,
+    },
     async (given) => {
-      if (given.do === "window") {
-        await ask({ do: "window", vm: given.id });
-        return answer("Done", {});
-      }
-      if (given.do === "restart" || given.do === "undo") {
-        const one = utm.known(given.id) ?? (await utm.machines()).find(isOne(given.id));
-        if (one?.protected || !mayAct) throw new Error("This virtual machine is protected: it can only be looked at");
-        if (given.do === "undo") await live.undo(given.id);
-        else await unseen(ask, given.id, SOON_MS, () => restart(given.id));
-        return answer("Done", {});
-      }
-      const [name, args] = powers[given.do](given.id, given.snapshot);
-      const doIt = () => utm.ask(name, args);
-      if (given.do === "start" || given.do === "try")
-        await unseen(ask, given.id, SOON_MS, async () =>
-          toldBy(await live.start(given.id, () => utm.call(name, args))),
-        );
-      else if (given.do === "roll-back")
-        await unseen(ask, given.id, SOON_MS, () =>
-          doIt().catch((error: Error) => rollBackOff(utm, given.id, args, error)),
-        );
-      else await doIt();
+      const one = (await utm.ready()).find(isSame(given.id));
+      if (!one) throw new Error("There is no such virtual machine any more");
+      return answer("", await extras.all(one));
+    },
+  );
+
+  server.registerTool(
+    "change",
+    {
+      title: "Connect a device, a disc or a folder",
+      description: "What the person put into a virtual machine, or took out of it, on the page",
+      inputSchema: z.object({
+        id,
+        change: z.union([
+          z.strictObject({ usb: count, on: z.boolean() }),
+          z.strictObject({ disc: z.int().min(1), path: z.string().min(1) }),
+          z.strictObject({ folder: z.string().min(1).nullable() }),
+        ]),
+      }),
+      annotations: { destructiveHint: true },
+      _meta: forPage,
+    },
+    async (given) => {
+      await change(given.id, given.change);
       return answer("Done", {});
     },
   );
+
+  server.registerTool(
+    "choose",
+    {
+      description: "Has the person choose a disc image or a folder on this Mac",
+      inputSchema: z.object({ what: z.enum(["disc", "folder"]) }),
+      annotations: { readOnlyHint: true },
+      _meta: forPage,
+    },
+    async (given, { mcpReq }) => answer("", { path: await choose(given.what, mcpReq.signal) } satisfies Chosen),
+  );
+
+  /** One with some disks, or with an accelerator, has a snapshot taken only while it is off. */
+  const isForOff = (error: unknown) =>
+    error instanceof Error && /while it's stopped|must be stopped for this snapshot/.test(error.message);
+
+  /** Off for as long as this takes, and then on again, also when it did not work. */
+  async function whileOff(vm: string, off: () => Promise<unknown>, work: () => Promise<unknown>): Promise<void> {
+    await off();
+    const why = await work().then(
+      () => undefined,
+      (error: unknown) => ({ error }),
+    );
+    toldBy(await start(vm, false, () => utm.call("start_vm", { vm })));
+    if (why) throw why.error;
+  }
+
+  /** One that something may be done with, for which utm-mcp has this tool. */
+  async function free(vm: string, needed: string): Promise<Machine> {
+    const one = utm.known(vm) ?? (await utm.machines()).find(isSame(vm));
+    if (!one) throw new Error("There is no such virtual machine any more");
+    if (one.protected || !utm.offers(needed)) throw new Error(`${one.name} is protected: it can only be looked at`);
+    return one;
+  }
+
+  /** What is put into a machine, or taken out of it. It is not started meanwhile. */
+  async function change(vm: string, wanted: Change): Promise<void> {
+    const { id, name } = await free(vm, "disc" in wanted ? "set_iso" : "configure_vm");
+    if (deeds.has(id) || theirs.includes(id)) throw new Error(isBusy(name));
+    theirs.push(id);
+    try {
+      // It may have been started or shut down elsewhere since it was listed.
+      const one = (await utm.ready()).find(isSame(id));
+      if (!one) throw new Error("There is no such virtual machine any more");
+      await extras.change(one, wanted);
+    } finally {
+      theirs.splice(theirs.indexOf(id), 1);
+    }
+  }
+
+  async function power(vm: string, wanted: Power, snapshot: string | undefined): Promise<Powered> {
+    if (wanted === "window") {
+      await ask({ do: "window", vm });
+      return {};
+    }
+    const one = await free(vm, NEEDED[wanted]);
+    // To turn it off is for one that does not shut down.
+    if (deeds.has(one.id) && !(wanted === "power-off" && !deedOf(one.id))) throw new Error(isBusy(one.name));
+    if ((wanted === "start" || wanted === "try") && theirs.includes(one.id)) throw new Error(isBusy(one.name));
+    deeds.set(one.id, wanted);
+    try {
+      return await powerOf(one, wanted, snapshot);
+    } finally {
+      if (deeds.get(one.id) === wanted) deeds.delete(one.id);
+    }
+  }
+
+  async function powerOf({ id: vm }: Machine, wanted: Power, snapshot: string | undefined): Promise<Powered> {
+    const begin = (more = {}) =>
+      unseen(ask, vm, SOON_MS, async () =>
+        toldBy(await start(vm, wanted === "try", () => utm.call("start_vm", { vm, ...more }))),
+      );
+    const turnOff = () => utm.ask("stop_vm", { vm, method: "force", wait_seconds: OFF_SECONDS });
+    const takeSnapshot = () => utm.ask("create_snapshot", { vm });
+    const rollBack = () => utm.ask("restore_snapshot", { vm, snapshot });
+    switch (wanted) {
+      case "start":
+        await begin();
+        break;
+      case "try":
+        await begin({ disposable: true });
+        if (!passing.has(vm)) throw new Error("It ran already, so what is done in it is kept. Shut it down first");
+        break;
+      case "restart":
+        await unseen(ask, vm, SOON_MS, () => restart(vm));
+        break;
+      case "pause":
+        await utm.ask("stop_vm", { vm, method: "suspend" });
+        break;
+      case "shut-down":
+        await live.stop(vm);
+        live.giveBack(vm);
+        break;
+      case "power-off":
+        await turnOff();
+        live.giveBack(vm);
+        break;
+      case "snapshot":
+        try {
+          await takeSnapshot();
+        } catch (error) {
+          if (isForOff(error)) return { mustBeOff: true };
+          throw error;
+        }
+        break;
+      case "snapshot-off":
+        await unseen(ask, vm, SOON_MS, () => whileOff(vm, () => live.stop(vm), takeSnapshot));
+        break;
+      case "roll-back":
+        await unseen(ask, vm, SOON_MS, async () => {
+          try {
+            await rollBack();
+          } catch (error) {
+            // Most snapshots are of the disks alone, which UTM changes only while the machine is off.
+            if (!(error instanceof Error && error.message.includes("must be stopped"))) throw error;
+            await whileOff(vm, turnOff, rollBack);
+          }
+        });
+    }
+    return {};
+  }
 
   return server;
 }

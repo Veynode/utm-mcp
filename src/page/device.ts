@@ -5,6 +5,8 @@ const screen = one("#screen");
 
 /** So much is left free around the screen, where there is room for it. */
 const MARGIN = 12;
+/** So near to an edge of the view a mouse sees that edge of the screen. */
+const EDGE = 40;
 /** So many times as large as the whole screen it gets with a touchpad. */
 const LARGEST = 4;
 /** So long it takes to grow. */
@@ -23,8 +25,12 @@ export class Device {
   scale = 1;
   zoom: Zoom = "fit";
   #margin = MARGIN;
+  /** Where the view is on its way to. */
+  #led: { left: number; top: number; onMove: () => void } | undefined;
+  readonly #onZoom: (zoom: Zoom, scale: number) => void;
 
-  constructor() {
+  constructor(onZoom: (zoom: Zoom, scale: number) => void) {
+    this.#onZoom = onZoom;
     new ResizeObserver(() => this.#fit()).observe(main);
   }
 
@@ -45,6 +51,7 @@ export class Device {
   }
 
   set(zoom: Zoom | "in" | "out"): void {
+    this.rest();
     if (zoom === "in") this.zoom = STEPS.find((step) => step > this.scale + 0.01) ?? STEPS.at(-1)!;
     else if (zoom === "out") this.zoom = STEPS.findLast((step) => step < this.scale - 0.01) ?? STEPS[0]!;
     else this.zoom = zoom;
@@ -94,6 +101,52 @@ export class Device {
     );
   }
 
+  /** Magnified, and there is more of it than is seen. */
+  get #isLarger(): boolean {
+    return (
+      this.zoom !== "fit" && (main.scrollWidth > main.clientWidth + 1 || main.scrollHeight > main.clientHeight + 1)
+    );
+  }
+
+  /**
+   * A mouse has the view go with it, as the magnifier of a Mac does: where it is in the room is what is seen of the
+   * screen. `onMove`: the pointer is at another place of the screen then.
+   */
+  lead({ x, y }: Place, onMove: () => void): void {
+    if (!this.#isLarger) return;
+    const { left, top } = main.getBoundingClientRect();
+    const part = (at: number, size: number) => Math.min(1, Math.max(0, (at - EDGE) / Math.max(1, size - 2 * EDGE)));
+    const isGoing = this.#led !== undefined;
+    this.#led = {
+      left: part(x - left, main.clientWidth) * (main.scrollWidth - main.clientWidth),
+      top: part(y - top, main.clientHeight) * (main.scrollHeight - main.clientHeight),
+      onMove,
+    };
+    if (!isGoing) requestAnimationFrame(() => this.#go());
+  }
+
+  /** Softly, for it may have come in at another end. */
+  #go(): void {
+    const to = this.#led;
+    if (!to || !this.#isLarger) return void (this.#led = undefined);
+    const [across, down] = [to.left - main.scrollLeft, to.top - main.scrollTop];
+    const isThere = Math.abs(across) < 2 && Math.abs(down) < 2;
+    const share = isThere || isCalm.matches ? 1 : 0.3;
+    // A browser may keep whole px only.
+    main.scrollBy(
+      Math.sign(across) * Math.ceil(Math.abs(across * share)),
+      Math.sign(down) * Math.ceil(Math.abs(down * share)),
+    );
+    to.onMove();
+    if (isThere) this.#led = undefined;
+    else requestAnimationFrame(() => this.#go());
+  }
+
+  /** It stays where it is. */
+  rest(): void {
+    this.#led = undefined;
+  }
+
   #whole(): number {
     const { width, height } = this.#size;
     const { clientWidth, clientHeight } = main;
@@ -110,5 +163,6 @@ export class Device {
     const [width, height] = [this.#size.width * this.scale, this.#size.height * this.scale];
     Object.assign(screen.style, { inset: `${this.#margin}px`, width: `${width}px`, height: `${height}px` });
     Object.assign(room.style, { width: `${width + 2 * this.#margin}px`, height: `${height + 2 * this.#margin}px` });
+    this.#onZoom(this.zoom, this.scale);
   }
 }

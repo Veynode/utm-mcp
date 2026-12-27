@@ -2,10 +2,19 @@ import { once } from "node:events";
 import { connect, type Socket } from "node:net";
 
 /** The encodings that are asked for, the ones that are liked first (RFC 6143, and those of QEMU and TigerVNC). */
-const ENCODING = { tight: 7, size: -308, cursor: -314, keys: -258, pointer: -257 } as const;
-/** How well a photo is to look, of 0 to 9, and how hard QEMU is to try to make the rest small. */
-const QUALITY = -32 + 7;
-const EFFORT = -256 + 1;
+const ENCODING = { raw: 0, tight: 7, size: -308, cursor: -314, keys: -258, pointer: -257 } as const;
+/** How hard QEMU is to try to make it small, and how well a photo is to look then, both of 0 to 9. */
+const [EFFORT, PHOTO] = [-256 + 1, -32 + 4];
+/**
+ * How the screen comes. `plain`: as it is, which costs QEMU nothing. `packed`: nothing is lost, and a window that is
+ * dragged is small. `small`: photos too, but QEMU takes so long for these that it gives only half as many pictures.
+ */
+const WAYS = {
+  plain: [ENCODING.raw],
+  packed: [ENCODING.tight, EFFORT],
+  small: [ENCODING.tight, EFFORT, PHOTO],
+} as const;
+export type RfbWay = keyof typeof WAYS;
 const CONNECT_MS = 3000;
 /** Red, green and blue in one byte each, of four. */
 const PIXELS = Buffer.of(32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0);
@@ -55,6 +64,7 @@ export class Rfb {
   height: number;
   /** The pointer goes where it is told. Else the machine listens to a mouse, which only says how far it has moved. */
   isExact = true;
+  #way: RfbWay | undefined;
 
   private constructor(socket: Socket, reader: Reader, width: number, height: number) {
     this.#socket = socket;
@@ -63,7 +73,7 @@ export class Rfb {
     this.height = height;
   }
 
-  static async open(port: number): Promise<Rfb> {
+  static async open(port: number, way: RfbWay = "packed"): Promise<Rfb> {
     const socket = connect({ host: "127.0.0.1", port, noDelay: true });
     try {
       await once(socket, "connect", { signal: AbortSignal.timeout(CONNECT_MS) });
@@ -83,7 +93,8 @@ export class Rfb {
       await reader.take(hello.readUInt32BE(20));
       clearTimeout(late);
       const rfb = new Rfb(socket, reader, hello.readUInt16BE(0), hello.readUInt16BE(2));
-      rfb.#begin();
+      socket.write(Buffer.concat([Buffer.of(0, 0, 0, 0), PIXELS]));
+      rfb.come(way);
       return rfb;
     } catch (error) {
       socket.destroy();
@@ -91,9 +102,11 @@ export class Rfb {
     }
   }
 
-  #begin(): void {
-    this.#socket.write(Buffer.concat([Buffer.of(0, 0, 0, 0), PIXELS]));
-    const wanted = [ENCODING.tight, ENCODING.size, ENCODING.cursor, ENCODING.keys, ENCODING.pointer, QUALITY, EFFORT];
+  /** From the next update on it comes that way. */
+  come(way: RfbWay): void {
+    if (way === this.#way) return;
+    this.#way = way;
+    const wanted = [...WAYS[way], ENCODING.size, ENCODING.cursor, ENCODING.keys, ENCODING.pointer];
     const message = Buffer.alloc(4 + 4 * wanted.length);
     message[0] = 2;
     message.writeUInt16BE(wanted.length, 2);
@@ -109,14 +122,26 @@ export class Rfb {
     this.#socket.write(message);
   }
 
-  /** The updates, each as it came. `isResized`: nothing of the new size is there yet. */
-  async *updates(): AsyncGenerator<{ bytes: Buffer; isResized: boolean }> {
+  /** Asks the machine to have a screen of that size. Once it has, an update says so. */
+  resize(width: number, height: number): void {
+    // One screen (1), at the corner of it all, and as large.
+    const message = Buffer.alloc(24);
+    [message[0], message[6]] = [251, 1];
+    for (const at of [2, 16]) {
+      message.writeUInt16BE(width, at);
+      message.writeUInt16BE(height, at + 2);
+    }
+    this.#socket.write(message);
+  }
+
+  /** The updates, each as it came, after the `mark`. `isResized`: nothing of the new size is there yet. */
+  async *updates(mark: Buffer = Buffer.alloc(0)): AsyncGenerator<{ bytes: Buffer; isResized: boolean }> {
     const reader = this.#reader;
     for (;;) {
       const [type] = await reader.take(1);
       if (type === 0) {
         await reader.take(1);
-        reader.kept = [];
+        reader.kept = [mark];
         const count = (await reader.take(2)).readUInt16BE();
         let isResized = false;
         for (let nth = 0; nth < count; nth++) isResized = (await this.#rectangle()) || isResized;
@@ -137,6 +162,7 @@ export class Rfb {
     const [width, height] = [head.readUInt16BE(4), head.readUInt16BE(6)];
     const encoding = head.readInt32BE(8);
     if (encoding === ENCODING.tight) await this.#tight(width, height);
+    else if (encoding === ENCODING.raw) await reader.take(width * height * 4);
     else if (encoding === ENCODING.cursor) await reader.take(4 + width * height * 4);
     else if (encoding === ENCODING.size) {
       const [screens = 0] = await reader.take(4);

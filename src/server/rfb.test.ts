@@ -80,6 +80,7 @@ test("reads all that QEMU sends, and gives the page what it needs to draw it", a
         rectangle([0, 0, 3, 12], 7, Buffer.of(0x40, 1, 1), colors.subarray(0, 6), bits),
         rectangle([0, 0, 3, 1], 7, Buffer.of(0x00), Buffer.from("123456789")),
         rectangle([5, 5, 16, 16], 7, Buffer.of(0x90, 4), Buffer.from("JPEG")),
+        rectangle([7, 8, 2, 1], 0, Buffer.of(1, 2, 3, 0, 4, 5, 6, 0)),
       ),
       update(
         rectangle([3, 4, 1, 1], -314, long(0), Buffer.of(1, 2, 3, 128)),
@@ -92,9 +93,9 @@ test("reads all that QEMU sends, and gives the page what it needs to draw it", a
   const page = new Updates();
   const first = (await all.next()).value!;
   const parts = page.read(new Uint8Array(first.bytes));
-  expect(parts).toHaveLength(6);
+  expect(parts).toHaveLength(7);
   type All = { pixels: Uint8ClampedArray; color: string; jpeg: Uint8Array };
-  const [a, b, c, d, e, f] = parts as unknown as All[];
+  const [a, b, c, d, e, f, g] = parts as unknown as All[];
   expect(a).toMatchObject({ x: 1, y: 2, width: 6, height: 4 });
   expect([...a!.pixels].filter((_, at) => at % 4 < 3)).toEqual([...photo]);
   expect(b!.color).toBe("rgb(1 2 3)");
@@ -102,6 +103,7 @@ test("reads all that QEMU sends, and gives the page what it needs to draw it", a
   expect([...d!.pixels.subarray(0, 12)]).toEqual([0, 255, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255]);
   expect(e!.pixels[0]).toBe("1".charCodeAt(0));
   expect(Buffer.from(f!.jpeg).toString()).toBe("JPEG");
+  expect([...g!.pixels]).toEqual([3, 2, 1, 255, 6, 5, 4, 255]);
   const second = (await all.next()).value!;
   expect(rfb.isExact).toBe(false);
   expect(second.isResized).toBe(true);

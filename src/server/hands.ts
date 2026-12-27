@@ -2,7 +2,9 @@ import type { Button, FromPage, Point } from "../messages";
 import { scaleOf } from "../messages";
 import type { Camera } from "./camera";
 import { codesFor, codesOf } from "./codes";
+import { isSure, type System } from "./elements";
 import type { Ask } from "./helper";
+import { systemIn } from "./system";
 import type { Utm } from "./utm";
 
 /** UTM takes a while for each code, and does nothing else then. */
@@ -12,6 +14,7 @@ const NOTCH = 0.08;
 const PAGE = 0.9;
 const MOST_NOTCHES = 50;
 const MOST_PAGES = 10;
+const MOUSE_AGAIN_MS = 60_000;
 
 export type Input = Extract<
   FromPage,
@@ -35,7 +38,9 @@ export class Hands {
   readonly #camera: Pick<Camera, "picture" | "hurry">;
   readonly #line: Item[] = [];
   #isBusy = false;
-  #isWindows: Promise<boolean> | undefined;
+  #isMouseThere: Promise<boolean> | undefined;
+  /** It did not work, and is not tried again before that. */
+  #mouseAgainAt = 0;
 
   constructor(vm: string, ask: Ask, utm: Pick<Utm, "ask">, camera: Pick<Camera, "picture" | "hurry">) {
     this.#vm = vm;
@@ -87,12 +92,18 @@ export class Hands {
   }
 
   async #scroll({ scroll, down }: { scroll: Point; down: number }): Promise<void> {
-    if (await this.#runsWindows()) {
+    if (Date.now() > this.#mouseAgainAt && (await this.#hasMouse())) {
       const [x, y] = this.#seen(scroll);
       const amount = within(Math.round(Math.abs(down) / NOTCH), 1, MOST_NOTCHES);
       const direction = down > 0 ? "down" : "up";
-      await this.#utm.ask("mouse", { vm: this.#vm, action: "scroll", x, y, direction, amount });
-      return;
+      try {
+        await this.#utm.ask("mouse", { vm: this.#vm, action: "scroll", x, y, direction, amount });
+        return;
+      } catch (error) {
+        // Such as before anybody has signed in there, or without its guest tools.
+        console.error(error);
+        this.#mouseAgainAt = Date.now() + MOUSE_AGAIN_MS;
+      }
     }
     // UTM has no wheel of its own, and nothing inside a Linux turns one.
     const pages = within(Math.round(Math.abs(down) / PAGE), 1, MOST_PAGES);
@@ -101,16 +112,22 @@ export class Hands {
   }
 
   async #drag({ drag, to }: { drag: Point; to: Point }): Promise<void> {
-    if (!(await this.#runsWindows())) throw new Error("UTM can only click: dragging works in Windows");
+    if (!(await this.#hasMouse()))
+      throw new Error("Without a live screen nothing can be dragged in Linux: start the machine again with one");
     const [[x, y], [to_x, to_y]] = [this.#seen(drag), this.#seen(to)];
     await this.#utm.ask("mouse", { vm: this.#vm, action: "drag", x, y, to_x, to_y });
   }
 
-  #runsWindows(): Promise<boolean> {
-    const asking = (this.#isWindows ??= this.#utm
-      .ask<{ guestOS?: string }>("get_vm", { vm: this.#vm })
-      .then(({ guestOS }) => guestOS === "windows"));
-    asking.catch(() => (this.#isWindows = undefined));
+  /** In Windows and macOS utm-mcp has a program that drags and turns the wheel. */
+  #hasMouse(): Promise<boolean> {
+    const asking = (this.#isMouseThere ??= this.#utm
+      .ask<System & { name?: string }>("get_vm", { vm: this.#vm })
+      .then((told) => {
+        // While it starts it is not known yet, and is asked again.
+        if (!isSure(told)) this.#isMouseThere = undefined;
+        return systemIn(told.guestOS, told.name ?? "") !== "linux";
+      }));
+    asking.catch(() => (this.#isMouseThere = undefined));
     return asking;
   }
 

@@ -81,7 +81,7 @@ export const SHORTCUTS: Shortcut[] = [
     mac: on("Escape", "alt", "windows"),
     windows: on("Escape", "control", "shift"),
   }),
-  row("System", "secure", "Secure keys", others(on("Delete", "control", "alt"))),
+  row("System", "secure", "Sign in or lock", others(on("Delete", "control", "alt"))),
 ];
 
 /** Keys that a phone has none of, and the row above its keyboard no room for. */
@@ -96,9 +96,9 @@ export const MORE_KEYS = [
 ];
 
 const HELD_NAMES: Record<System, Record<Held, string>> = {
-  mac: { control: "⌃", alt: "⌥", shift: "⇧", windows: "⌘" },
-  windows: { control: "Ctrl", windows: "Win", alt: "Alt", shift: "Shift" },
-  linux: { control: "Ctrl", windows: "Super", alt: "Alt", shift: "Shift" },
+  mac: { control: "⌃", alt: "⌥", altgr: "⌥", shift: "⇧", windows: "⌘" },
+  windows: { control: "Ctrl", windows: "Win", alt: "Alt", altgr: "AltGr", shift: "Shift" },
+  linux: { control: "Ctrl", windows: "Super", alt: "Alt", altgr: "AltGr", shift: "Shift" },
 };
 const NAMES: Record<string, string> = {
   Escape: "Esc",

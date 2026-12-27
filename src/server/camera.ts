@@ -3,22 +3,27 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { scaleOf } from "../messages";
 import type { Ask } from "./helper";
+import { run } from "./run";
 
 /** From this size on a PNG is made into a JPEG, if that is smaller: a photo is, and a text is not. */
 const LARGE = 150_000;
-/** After so long without a change it looks less often. */
+/**
+ * So long after somebody did something there it looks less often. Not only when nothing changes: some letter always
+ * blinks somewhere, and each picture is work for UTM. `far`: where it is somebody's data too.
+ */
 const RESTS = [
-  { after: 30_000, wait: 1000 },
-  { after: 3000, wait: 300 },
+  { after: 30_000, wait: 1000, far: 3000 },
+  { after: 5000, wait: 300, far: 1000 },
 ];
 /** One that has just been started has no screen yet. */
 const TRIES = 60;
 const TRY_MS = 500;
 
-/** `png`: as it is on the screen. `sent`: what pages get, which may be a JPEG. */
-export type Picture = { png: Buffer; sent: Buffer; width: number; height: number };
-type Viewer = { onPicture: (picture: Picture) => void; onEnd: (why: string) => void };
+/** `png`: as it is on the screen. `sent`: what pages get, which may be a JPEG. `small`: for a page that is far away. */
+export type Picture = { png: Buffer; sent: Buffer; small?: Buffer | undefined; width: number; height: number };
+type Viewer = { isFar: boolean; onPicture: (picture: Picture) => void; onEnd: (why: string) => void };
 
 /** Its size is always in the same place. */
 const sizeOf = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
@@ -30,8 +35,8 @@ export class Camera {
   readonly #ask: Ask;
   readonly #viewers = new Set<Viewer>();
   #isRunning = false;
-  /** When something was last seen to change, or was done there. */
-  #changed = 0;
+  /** When something was done there last. */
+  #hurried = 0;
   #wake = () => {};
 
   constructor(vm: string, ask: Ask) {
@@ -52,12 +57,17 @@ export class Camera {
   }
 
   /** One picture now, for whoever does not watch. */
-  async take(): Promise<Buffer> {
+  take(): Promise<Buffer> {
+    return this.takeTo((path) => readFile(path));
+  }
+
+  /** The same for one who wants it as a file, which is gone after that. */
+  async takeTo<Made>(use: (path: string) => Promise<Made>): Promise<Made> {
     const folder = mkdtempSync(join(tmpdir(), "utm-screen-"));
     try {
       const path = join(folder, "screen.png");
       await this.#ask({ do: "picture", vm: this.#vm, path });
-      return await readFile(path);
+      return await use(path);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -65,7 +75,7 @@ export class Camera {
 
   /** Something was done there, and what comes of it is to be seen soon. */
   hurry(): void {
-    this.#changed = Date.now();
+    this.#hurried = Date.now();
     this.#wake();
   }
 
@@ -89,13 +99,15 @@ export class Camera {
           this.#viewers.clear();
           return;
         }
-        const quiet = Date.now() - this.#changed;
+        const quiet = Date.now() - this.#hurried;
         const rest = RESTS.find(({ after }) => quiet > after);
-        if (rest) await this.#sleep(rest.wait);
+        const isNear = [...this.#viewers].some(({ isFar }) => !isFar);
+        if (rest) await this.#sleep(isNear ? rest.wait : rest.far);
       }
     } finally {
       rmSync(folder, { recursive: true, force: true });
       this.#isRunning = false;
+      if (this.#viewers.size === 0) this.picture = undefined;
       // Somebody may have come in the meantime.
       if (this.#viewers.size > 0) void this.#run();
     }
@@ -113,8 +125,10 @@ export class Camera {
       const jpeg = await readFile(to);
       if (jpeg.length < png.length) sent = jpeg;
     }
-    this.picture = { png, sent, ...sizeOf(png) };
-    this.#changed = Date.now();
+    const size = sizeOf(png);
+    const isWanted = [...this.#viewers].some(({ isFar }) => isFar);
+    const small = isWanted ? await smaller(path, join(folder, "small.jpg"), size) : undefined;
+    this.picture = { png, sent, small: small && small.length < sent.length ? small : undefined, ...size };
     for (const viewer of this.#viewers) viewer.onPicture(this.picture);
   }
 
@@ -126,6 +140,20 @@ export class Camera {
         resolve();
       };
     });
+  }
+}
+
+/** As large as an agent sees it, so that places on it are the same. A phone has no use for more. */
+async function smaller(from: string, to: string, { width, height }: { width: number; height: number }) {
+  const scale = scaleOf(width, height);
+  const [across, down] = [width, height].map((one) => String(Math.round(one * scale)));
+  const as = ["-s", "format", "jpeg", "-s", "formatOptions", "60", "-z", down!, across!];
+  try {
+    await run(["/usr/bin/sips", ...as, from, "--out", to]);
+    return await readFile(to);
+  } catch (error) {
+    console.error(error);
+    return undefined;
   }
 }
 

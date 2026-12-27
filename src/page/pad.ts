@@ -2,21 +2,9 @@ import type { Button, FromPage, Held, Point, System } from "../messages";
 import type { Device } from "./device";
 import { Gestures, moved, SLOP, STICK, stickSpeed } from "./gestures";
 import { BUTTONS, type Hand } from "./hand";
-import { icon } from "./icons";
 import type { Cursor } from "./screen";
-import {
-  type Combo,
-  GROUPS,
-  MORE_KEYS,
-  nameOf,
-  nameOfHeld,
-  nameOfKey,
-  Recent,
-  type Shortcut,
-  SHORTCUTS,
-  withHeld,
-} from "./shortcuts";
-import { boxOf, buttonOf, headed, openSheet } from "./sheet";
+import { Recent, type Shortcut, withHeld } from "./shortcuts";
+import { now, set } from "./store";
 
 const one = <Kind extends HTMLElement>(selector: string) => document.querySelector<Kind>(selector)!;
 
@@ -25,34 +13,22 @@ const TRAVEL = 9;
 /** A page that was busy does not scroll all of that time at once. */
 const LONGEST_MS = 100;
 const RECENT_SHOWN = 3;
+/** A tap has let its button go by then (`hand.ts`). */
+const CLICKED_MS = 60;
 /** A pointer of the machine is seen on a phone, but does not cover what it is at. */
 const [SMALLEST, LARGEST] = [0.8, 1.5];
 
-const HELD: Held[] = ["control", "alt", "shift", "windows"];
-const KEYS: [key: string, label: string][] = [
-  ["ArrowLeft", "Left"],
-  ["ArrowUp", "Up"],
-  ["ArrowDown", "Down"],
-  ["ArrowRight", "Right"],
-  ["Enter", "Return"],
-  ["Backspace", "Backspace"],
-];
-
-const GESTURES = [
-  ["Move the pointer", "One finger on the touchpad"],
-  ["Click", "Tap, or Click"],
-  ["Right click", "Two-finger tap, or Right click"],
-  ["Scroll", "Two fingers, or hold the stick"],
-  ["Drag", "Tap, then hold and move, or hold Click and move"],
-  ["Zoom", "Pinch the screen"],
-  ["Use Ctrl and others", "Tap it, then a key or Click"],
-] as const;
+/** Its point is where the pointer is. */
+const ARROW =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 1v17l4.2-4 2.6 6.2 3-1.3-2.6-6H14z" fill="#000" stroke="#fff" stroke-width="1.75" stroke-linejoin="round"/></svg>';
 
 type PadOf = {
   device: Device;
   hand: Hand;
   send: (message: FromPage) => void;
   isLive: () => boolean;
+  /** Sends what an input method has not finished yet: it comes before a key or a click. */
+  finish: () => void;
   /** The width of the machine's screen to its height. */
   shape: () => number;
 };
@@ -65,16 +41,12 @@ export class Pad {
   readonly #of: PadOf;
   readonly #recent = new Recent();
   readonly #gestures: Gestures;
-  /** The one that scrolls while it is held, for the row of the tools. */
-  readonly stick: HTMLElement;
-  system: System = "linux";
   #at: Point = { x: 0.5, y: 0.5 };
   #isOn = false;
   /** The buttons that are down. */
   #buttons = 0;
   /** Where the left one went down. UTM itself is told of a drag only once it is done. */
   #from: Point | undefined;
-  #held: Held[] = [];
   #last = 0;
   readonly #corners = new Map<number, { button: Button; x: number; y: number; isMoving: boolean }>();
   #letStickGo = () => {};
@@ -84,17 +56,15 @@ export class Pad {
     this.#gestures = new Gestures({
       move: (across, down) => this.#move(across, down),
       // A corner that is held has the buttons already.
-      click: (button) => this.#buttons === 0 && of.hand.click(this.#at, button),
+      click: (button) => this.#buttons === 0 && this.#click(button),
       hold: (isDown) => this.#hold("left", isDown),
       scroll: (down) => of.hand.scroll(this.#at, down),
     });
-    this.stick = this.#makeStick();
     this.#listen();
     this.#corner(one("#left"), "left");
     this.#corner(one("#right"), "right");
     // Else a press would take the focus, and the keyboard would go.
     one("#keys").addEventListener("mousedown", (event) => event.preventDefault());
-    this.showKeys();
     this.cursor(undefined);
   }
 
@@ -121,16 +91,15 @@ export class Pad {
   show(): void {
     if (!this.#isOn) return;
     const { x, y } = this.#at;
-    Object.assign(one("#pointer").style, { left: `${x * 100}%`, top: `${y * 100}%` });
+    one("#pointer").style.transform = `translate(${x * 100}cqw, ${y * 100}cqh)`;
     this.#of.device.follow(this.#at);
-    one("#whole").hidden = this.#of.device.zoom === "fit";
   }
 
   /** A finger cannot look for a pointer that the machine hides, so it is an arrow then. */
   cursor(cursor: Cursor | undefined): void {
     const pointer = one("#pointer");
     if (!cursor) {
-      pointer.replaceChildren(icon("arrow"));
+      pointer.innerHTML = ARROW;
       pointer.style.translate = "";
       return;
     }
@@ -151,7 +120,7 @@ export class Pad {
     this.#buttons = 0;
     this.#from = undefined;
     this.#hint();
-    this.#keep([]);
+    this.letGo();
   }
 
   // The pointer
@@ -166,18 +135,28 @@ export class Pad {
     if (isLive()) hand.point(this.#at, this.#buttons);
   }
 
+  #click(button: Button): void {
+    this.#of.finish();
+    this.#of.hand.click(this.#at, button);
+    setTimeout(() => this.letGo(), CLICKED_MS);
+  }
+
   #hold(button: Button, isDown: boolean): void {
+    if (isDown) this.#of.finish();
     const { hand, send, isLive } = this.#of;
     const bit = BUTTONS[button];
     if (isDown === ((this.#buttons & bit) !== 0)) return;
     this.#buttons ^= bit;
     this.#hint();
-    if (isLive()) return hand.press(this.#at, this.#buttons);
+    if (isLive()) {
+      hand.press(this.#at, this.#buttons);
+      return this.#buttons === 0 ? this.letGo() : undefined;
+    }
     const from = this.#from;
     this.#from = isDown ? this.#at : undefined;
     if (isDown || !from) return;
     if (button === "left" && (from.x !== this.#at.x || from.y !== this.#at.y)) send({ drag: from, to: this.#at });
-    else hand.click(this.#at, button);
+    else this.#click(button);
   }
 
   #hint(): void {
@@ -227,18 +206,15 @@ export class Pad {
     corner.addEventListener("pointercancel", end);
     // Pressed with a key, or by a screen reader.
     corner.addEventListener("click", ({ detail }) => {
-      if (detail === 0) this.#of.hand.click(this.#at, button);
+      if (detail === 0) this.#click(button);
     });
   }
 
-  #makeStick(): HTMLElement {
-    const stick = buttonOf("", () => {});
-    stick.id = "stick";
-    stick.title = "Scroll";
-    stick.ariaLabel = "Scroll";
-    const knob = document.createElement("span");
-    knob.append(icon("mouse"));
-    stick.append(knob);
+  /** Has it scroll while it is held: its inside goes with the thumb. Answers what takes that away again. */
+  holdStick(stick: HTMLElement): () => void {
+    const knob = stick.firstElementChild as HTMLElement;
+    const gone = new AbortController();
+    const { signal } = gone;
     let held: { id: number; x: number; y: number; down: number; time: number } | undefined;
     const turn = (now: number) => {
       if (!held) return;
@@ -248,141 +224,106 @@ export class Pad {
       if (down !== 0) this.#of.hand.scroll(this.#at, down);
       requestAnimationFrame(turn);
     };
-    this.#letStickGo = () => {
+    const letGo = () => {
       held = undefined;
       knob.style.transition = "";
       knob.style.translate = "";
     };
-    stick.addEventListener("pointerdown", (event) => {
-      stick.setPointerCapture(event.pointerId);
-      const isTurning = held !== undefined;
-      held = { id: event.pointerId, x: event.clientX, y: event.clientY, down: 0, time: performance.now() };
-      // It is right under the thumb. Only its way back is slow.
-      knob.style.transition = "none";
-      if (!isTurning) requestAnimationFrame(turn);
-    });
-    stick.addEventListener("pointermove", (event) => {
-      if (held?.id !== event.pointerId) return;
-      held.down = event.clientY - held.y;
-      const share = Math.min(1, Math.abs(held.down) / STICK.to) * TRAVEL;
-      knob.style.translate = `0 ${Math.sign(held.down) * share}px`;
-    });
+    this.#letStickGo = letGo;
+    stick.addEventListener(
+      "pointerdown",
+      (event) => {
+        stick.setPointerCapture(event.pointerId);
+        const isTurning = held !== undefined;
+        held = { id: event.pointerId, x: event.clientX, y: event.clientY, down: 0, time: performance.now() };
+        // It is right under the thumb. Only its way back is slow.
+        knob.style.transition = "none";
+        if (!isTurning) requestAnimationFrame(turn);
+      },
+      { signal },
+    );
+    stick.addEventListener(
+      "pointermove",
+      (event) => {
+        if (held?.id !== event.pointerId) return;
+        held.down = event.clientY - held.y;
+        const share = Math.min(1, Math.abs(held.down) / STICK.to) * TRAVEL;
+        knob.style.translate = `0 ${Math.sign(held.down) * share}px`;
+      },
+      { signal },
+    );
     // A touch that the system takes away ends at the document, and not here.
     for (const name of ["pointerup", "pointercancel"] as const)
-      document.addEventListener(name, ({ pointerId }) => held?.id === pointerId && this.#letStickGo(), true);
-    stick.addEventListener("contextmenu", (event) => event.preventDefault());
-    stick.addEventListener("keydown", (event) => {
-      const down = { ArrowDown: 120, ArrowUp: -120 }[event.key];
-      if (down === undefined) return;
-      event.preventDefault();
-      this.#of.hand.scroll(this.#at, down);
-    });
-    return stick;
+      document.addEventListener(name, ({ pointerId }) => held?.id === pointerId && letGo(), { capture: true, signal });
+    // Else a press would take the focus, and the keyboard would go.
+    stick.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
+    stick.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+    stick.addEventListener(
+      "keydown",
+      (event) => {
+        const down = { ArrowDown: 120, ArrowUp: -120 }[event.key];
+        if (down === undefined) return;
+        event.preventDefault();
+        this.#of.hand.scroll(this.#at, down);
+      },
+      { signal },
+    );
+    return () => {
+      letGo();
+      gone.abort();
+    };
   }
 
   // The keys
 
   /** Sends what was typed, with the keys that were tapped before. They are let go then. */
   type(message: FromPage): void {
-    const held = this.#held;
-    this.#of.send((held.length > 0 && withHeld(message, held)) || message);
-    if (held.length > 0) this.#keep([]);
+    const { held } = now();
+    const one = held.length > 0 ? withHeld(message, held) : undefined;
+    // Each letter of a word would be a shortcut.
+    if (!one) this.letGo();
+    this.#of.send(one ?? message);
+    this.letGo();
+  }
+
+  /** One of the row of keys. */
+  key(key: string): void {
+    this.#of.finish();
+    this.type({ key, held: [] });
   }
 
   run({ id, combos }: Shortcut): void {
-    const combo = combos[this.system];
+    this.#of.finish();
+    const { system } = now();
+    const combo = combos[system];
     if (!combo) return;
     // It has its own.
-    this.#keep([]);
+    this.letGo();
     this.#of.send(combo);
     this.#recent.add(id);
-    this.showKeys();
+    this.know(system);
+  }
+
+  /** Nothing is held any more for what comes next. */
+  letGo(): void {
+    this.#keep([]);
+  }
+
+  /** Taps one of those that stay down for the next key or click. */
+  hold(one: Held): void {
+    this.#of.finish();
+    const { held } = now();
+    this.#keep(held.includes(one) ? held.filter((other) => other !== one) : [...held, one]);
+  }
+
+  /** What runs in the machine, for each has its own keys. */
+  know(system: System): void {
+    set({ system, recent: this.#recent.of(system, RECENT_SHOWN) });
   }
 
   #keep(held: Held[]): void {
-    if (held.length === 0 && this.#held.length === 0) return;
-    this.#held = held;
+    if (held.length === 0 && now().held.length === 0) return;
+    set({ held });
     if (this.#of.isLive()) this.#of.send({ hold: held });
-    this.showKeys();
-  }
-
-  showKeys(): void {
-    const row = one("#keys");
-    const at = row.scrollLeft;
-    const key = (name: string, label = nameOfKey(name)) => {
-      const button = buttonOf(nameOfKey(name), () => this.type({ key: name, held: [] }));
-      button.ariaLabel = label;
-      return button;
-    };
-    const whole = buttonOf("1×", () => {
-      this.#of.device.set("fit");
-      this.show();
-    });
-    whole.id = "whole";
-    whole.ariaLabel = "Show the whole screen";
-    whole.hidden = this.#of.device.zoom === "fit";
-    const held = HELD.map((name) => {
-      const isHeld = this.#held.includes(name);
-      const button = buttonOf(nameOfHeld(this.system, name), () =>
-        this.#keep(isHeld ? this.#held.filter((other) => other !== name) : [...this.#held, name]),
-      );
-      button.ariaPressed = String(isHeld);
-      return button;
-    });
-    const recent = this.#recent.of(this.system, RECENT_SHOWN).map((shortcut) => {
-      const button = buttonOf(shortcut.label, () => this.run(shortcut));
-      button.className = "recent";
-      return button;
-    });
-    row.replaceChildren(
-      whole,
-      key("Escape"),
-      key("Tab"),
-      ...held,
-      ...KEYS.map(([name, label]) => key(name, label)),
-      ...recent,
-    );
-    row.scrollLeft = at;
-  }
-
-  // What opens over it
-
-  openShortcuts(): void {
-    const parts: Node[] = [];
-    for (const group of GROUPS) {
-      const shortcuts = SHORTCUTS.filter((shortcut) => shortcut.group === group && shortcut.combos[this.system]);
-      const rows = shortcuts.map((shortcut) => {
-        const button = buttonOf(shortcut.label, () => {
-          sheet.close();
-          this.run(shortcut);
-        });
-        const keys = document.createElement("small");
-        keys.textContent = nameOf(this.system, shortcut.combos[this.system] as Combo);
-        button.append(keys);
-        return button;
-      });
-      parts.push(headed(group), boxOf("pairs", rows));
-    }
-    // The row at the foot has these three already.
-    const names = this.#isOn ? MORE_KEYS : ["Escape", "Tab", "MetaLeft", ...MORE_KEYS];
-    const keys = names.map((name) =>
-      buttonOf(name === "MetaLeft" ? nameOfHeld(this.system, "windows") : nameOfKey(name), () => {
-        sheet.close();
-        this.type({ key: name, held: [] });
-      }),
-    );
-    parts.push(headed("Keys"), boxOf("caps", keys));
-    const sheet = openSheet("Shortcuts", parts);
-  }
-
-  openGuide(): void {
-    const list = document.createElement("dl");
-    for (const [what, how] of GESTURES) {
-      const [term, words] = [document.createElement("dt"), document.createElement("dd")];
-      term.textContent = what;
-      words.textContent = how;
-      list.append(term, words);
-    }
-    openSheet("How to use", [list]);
   }
 }

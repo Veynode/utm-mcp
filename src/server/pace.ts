@@ -7,6 +7,8 @@ type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
 
 /** After such a pause nothing is on its way that has to keep its distance. */
 const PAUSE_MS = 150;
+/** What waited here for so long, behind a bundle that was lost for a moment, is done at once. */
+const LATE_MS = 150;
 
 /**
  * Does what a page says with the pauses that the person made. It comes in bundles, late by turns, and one bundle may
@@ -34,15 +36,17 @@ export class Pace<Said> {
     this.#early.set(number, bundle);
     for (let next; (next = this.#early.get(this.#turn)); this.#turn++) {
       this.#early.delete(this.#turn);
-      for (const one of next) this.#line = this.#line.then(() => this.#play(one));
+      const came = this.#clock.now();
+      for (const one of next) this.#line = this.#line.then(() => this.#play(one, came));
     }
   }
 
-  async #play({ at, said }: Timed<Said>): Promise<void> {
+  async #play({ at, said }: Timed<Said>, came: number): Promise<void> {
     const now = this.#clock.now();
     const wait = at + this.#behind - now;
-    // One that is late makes all that follow as late, until there is a pause.
-    if (wait <= 0 || at - this.#last > PAUSE_MS) this.#behind = now - at;
+    // One that is late makes all that follow as late, until there is a pause. But not for long: a pointer that comes a
+    // second after the finger is worse than one that jumps.
+    if (wait <= 0 || at - this.#last > PAUSE_MS || now - came > LATE_MS) this.#behind = now - at;
     else await this.#clock.sleep(wait);
     this.#last = at;
     await this.#do(said);

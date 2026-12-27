@@ -5,19 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>UTM</title>
-    <style>
-      /* style */
-    </style>
   </head>
   <body>
-    <header>
-      <button type="button" id="choice" aria-label="Virtual machine"></button>
-      <button type="button" id="more" title="More" aria-label="More"></button>
-    </header>
+    <header></header>
     <main>
       <div id="room">
         <div id="screen" hidden>
-          <canvas role="img" tabindex="0"></canvas>
+          <canvas role="application" tabindex="0" aria-describedby="way-out"></canvas>
+          <span id="way-out" class="sr-only">Its keys go to the machine. Control, Alt and Escape leave it.</span>
           <textarea
             aria-label="Keys for the virtual machine"
             tabindex="-1"
@@ -33,33 +28,38 @@
         </div>
         <span id="label" hidden></span>
       </div>
-      <div id="words" role="status">
-        <span id="busy" hidden></span>
-        <p></p>
-        <div id="actions"></div>
-      </div>
+      <div id="words" role="status"></div>
     </main>
-    <footer>
-      <div id="over">
-        <div id="toast" role="status"></div>
-        <div id="captured" role="group" hidden>
-          <canvas aria-hidden="true"></canvas>
-          <p>Screenshot</p>
-          <button type="button" id="give">Add to the chat</button>
-          <button type="button" id="keep">Save to the Mac</button>
-          <button type="button" id="drop" aria-label="Close" title="Close"></button>
-        </div>
-      </div>
-      <div id="tools" role="toolbar" aria-label="Tools"></div>
-    </footer>
+    <footer></footer>
     <div id="pad" role="application" aria-label="Touchpad">
       <span aria-hidden="true">Touchpad</span>
       <button type="button" id="left">Click</button>
       <button type="button" id="right">Right click</button>
     </div>
     <div id="keys" role="toolbar" aria-label="Keys"></div>
-    <script type="module">
-      /* script */
+    <div id="rows"></div>
+    <!-- The styles, which have so many letters, and then the program: see build.ts. -->
+    <script id="packed" type="text/plain" data-style="/* style */">
+      /* packed */
+    </script>
+    <script>
+      (async ({ nonce }) => {
+        const packed = document.getElementById("packed");
+        const letters = atob(packed.textContent.trim());
+        packed.remove();
+        const bytes = new Uint8Array(letters.length);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = letters.charCodeAt(i);
+        const whole = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+        const text = await new Response(whole).text();
+        const size = Number(packed.dataset.style);
+        const style = document.createElement("style");
+        const script = document.createElement("script");
+        Object.assign(style, { nonce, textContent: text.slice(0, size) });
+        Object.assign(script, { nonce, type: "module", textContent: text.slice(size) });
+        document.head.append(style, script);
+      })(document.currentScript).catch(() => {
+        document.getElementById("words").textContent = "This browser cannot show the screen.";
+      });
     </script>
   </body>
 </html>

@@ -104,15 +104,21 @@ async function ask(utm: Caller, vm: string, wanted: Given, signal: AbortSignal):
   return toldIn(answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
 }
 
+/** What `get_vm` says of it. */
+export type System = { guestOS?: string; agent?: boolean };
+/** Until its guest agent answers, Windows is a guess from how it was made, and nothing is known of others. */
+export const isSure = ({ guestOS, agent }: System) =>
+  guestOS === "linux" || guestOS === "macos" || (guestOS === "windows" && agent === true);
 /** It stays what it is, and to ask takes two seconds. */
 const systems = new Map<string, boolean>();
+/** A name may be another machine's from now on. */
+export const forgetSystems = () => systems.clear();
 export async function isLinux(utm: Pick<Utm, "ask">, vm: string): Promise<boolean> {
   const known = systems.get(vm);
   if (known !== undefined) return known;
-  const { guestOS } = (await utm.ask<{ guestOS?: string } | undefined>("get_vm", { vm })) ?? {};
-  // Not told: it may be known once the machine runs.
-  if (guestOS !== undefined) systems.set(vm, guestOS === "linux");
-  return guestOS === "linux";
+  const told = (await utm.ask<System | undefined>("get_vm", { vm })) ?? {};
+  if (isSure(told)) systems.set(vm, told.guestOS === "linux");
+  return told.guestOS === "linux";
 }
 
 const wantedOf = ({ name, control_type, window, limit, match, value }: Given) => ({

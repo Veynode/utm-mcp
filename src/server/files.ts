@@ -12,7 +12,7 @@ const given = new Set<string>();
  * Where a new file goes. The agent can read it there, but macOS clears that folder by and by: `keep` is for what the
  * person wants to have.
  */
-export function newFile(kind: keyof typeof TITLES, machine: string, now = new Date()): string {
+export function newFile(kind: keyof typeof TITLES, machine: string, now = new Date(), end = "png"): string {
   const folder = join(tmpdir(), "utm-captures");
   mkdirSync(folder, { recursive: true });
   const two = (number: number) => String(number).padStart(2, "0");
@@ -20,7 +20,7 @@ export function newFile(kind: keyof typeof TITLES, machine: string, now = new Da
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(".");
   const name = `${TITLES[kind]} - ${machine.replaceAll("/", "-")} - ${date} at ${time}`;
   for (let count = 1; ; count++) {
-    const path = join(folder, `${name}${count > 1 ? ` (${count})` : ""}.png`);
+    const path = join(folder, `${name}${count > 1 ? ` (${count})` : ""}.${end}`);
     if (given.has(path) || existsSync(path)) continue;
     given.add(path);
     return path;
