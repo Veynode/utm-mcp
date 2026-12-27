@@ -381,6 +381,7 @@ function begin(machine: Machine, way: Watch): void {
       screen.hidden = false;
       faint(false);
       root.style.setProperty("--shape", `${canvas.width} / ${canvas.height}`);
+      sayHeight();
       set({ words: undefined, isSeen: true });
       showPad();
       device.show(canvas);
@@ -1120,8 +1121,19 @@ const ready = connect({
   },
   onEnd: stop,
 });
+let said: number | undefined;
+/** In a conversation it is as high as the screen is there, once that is known, and never higher than a chat has room for. */
+function sayHeight(): void {
+  if (!root.hasAttribute("data-inline")) return void (said = undefined);
+  if (seen !== undefined) root.style.setProperty("--height", `${device.heightIn(root.clientWidth, canvas)}px`);
+  const height = root.offsetHeight;
+  if (height === said) return;
+  said = height;
+  notify("ui/notifications/size-changed", { height });
+}
+
 // Not once it is seen: a browser may say so only seconds later.
 void ready.then(() => {
-  if (root.hasAttribute("data-inline")) notify("ui/notifications/size-changed", { height: root.offsetHeight });
+  sayHeight();
   return show();
 });

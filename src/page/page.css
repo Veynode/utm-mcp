@@ -106,7 +106,7 @@
 /* In a conversation it has no height of its own, so it says one, and shows the screen alone. */
 html[data-inline],
 html[data-inline] body {
-  height: 480px;
+  height: min(480px, var(--height, 480px));
 }
 
 html[data-inline] header {

@@ -45,6 +45,11 @@ export class Device {
     return this.scale / this.#whole();
   }
 
+  /** How high the page has to be for all of a screen that is as wide as this. */
+  heightIn(across: number, { width, height }: Size): number {
+    return Math.ceil(((across - 2 * MARGIN) * height) / width + 2 * MARGIN);
+  }
+
   show({ width, height }: Size): void {
     this.#size = { width, height };
     this.#fit();
