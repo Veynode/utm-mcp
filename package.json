@@ -1,6 +1,6 @@
 {
   "name": "@veynode/utm-mcp",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "mcpName": "io.github.Veynode/utm-mcp",
   "description": "An MCP App with the UTM virtual machines of this Mac: see, click, type, roll back, and let the agent use them",
   "keywords": [
