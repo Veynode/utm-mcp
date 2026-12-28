@@ -49,7 +49,7 @@ const apart = ([a, b]: Place[]) => Math.hypot(a!.x - b!.x, a!.y - b!.y);
  * the keys. A finger that moves scrolls, and two change what of the screen is seen. While it is not `isUsed` only those two do anything.
  */
 export function listen(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLElement,
   device: Device,
   hand: Hand,
   { send, isUsed, isLive, isMac, canDrag, isInline, isByPad, onPinch, onClick, onLeave }: Listener,

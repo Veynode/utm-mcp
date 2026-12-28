@@ -225,7 +225,7 @@ export function Sheets({ actions }: Props) {
   const { sheet, question, isPadOn, isLive } = useStore();
   const close = () => set({ sheet: undefined });
   // What is typed next is for the machine again.
-  const back = () => (isTouched ? true : document.querySelector<HTMLElement>("#screen canvas"));
+  const back = () => (isTouched ? true : document.querySelector<HTMLElement>("#picture"));
   return (
     <>
       <Dialog open={sheet !== undefined} onOpenChange={(open) => open || close()}>

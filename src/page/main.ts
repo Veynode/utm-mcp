@@ -26,6 +26,7 @@ import { call, connect, note, notify, putInChat, ToolError } from "./host";
 import { listen, placeOf } from "./input";
 import { Drawing, drawSmall, lineAt } from "./marks";
 import { Pad } from "./pad";
+import { Painter } from "./painter";
 import { beFar, isFar, type Watching, watch } from "./screen";
 import { recall, remember } from "./shortcuts";
 import { sizeFor } from "./size";
@@ -65,7 +66,9 @@ const FEW = 4;
 const one = <Kind extends HTMLElement>(selector: string) => document.querySelector<Kind>(selector)!;
 const root = document.documentElement;
 const screen = one("#screen");
-const canvas = one<HTMLCanvasElement>("#screen canvas");
+/** What the person sees and touches of the machine. */
+const canvas = one("#picture");
+const painter = new Painter(canvas);
 const picked = one("#picked");
 const field = one<HTMLTextAreaElement>("#screen textarea");
 
@@ -135,14 +138,14 @@ const complain = (text: string) =>
 // What is shown
 
 const device = new Device((zoom, scale) => set({ zoom, scale }));
-const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), canvas);
+const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), painter);
 const hand = new Hand({
   send,
   isLive,
   height: () => canvas.clientHeight,
   onClick: (at) => !pad.isOn && showPress(at),
 });
-const shape = () => canvas.width / canvas.height;
+const shape = () => painter.size.width / painter.size.height;
 const pad = new Pad({ device, hand, send, isLive, shape, finish: () => finish() });
 const isUsed = () => now().mode === "use" && !now().chosen?.protected;
 const input = listen(canvas, device, hand, {
@@ -371,7 +374,7 @@ function begin(machine: Machine, way: Watch): void {
     : "Its keys go to the machine. Control, Alt and Escape leave it.";
   let isSeen = false;
   const began = performance.now();
-  watching = watch(way, canvas, {
+  watching = watch(way, painter, {
     onPicture: () => {
       const isFirst = !isSeen;
       isSeen = true;
@@ -380,11 +383,11 @@ function begin(machine: Machine, way: Watch): void {
       unseen = 0;
       screen.hidden = false;
       faint(false);
-      root.style.setProperty("--shape", `${canvas.width} / ${canvas.height}`);
+      root.style.setProperty("--shape", `${painter.size.width} / ${painter.size.height}`);
       sayHeight();
       set({ words: undefined, isSeen: true });
       showPad();
-      device.show(canvas);
+      device.show(painter.size);
       pad.show();
       // It may have been out of sight all the while.
       if (!isFirst) return;
@@ -684,8 +687,9 @@ function hear(news: ToPage): void {
   if ("screen" in news) set({ isLive: news.screen === "live", isPlain: news.canBeLive === true });
   else if ("system" in news) pad.know(news.system);
   else if ("lines" in news) {
-    const scale = scaleOf(canvas.width, canvas.height);
-    const [across, high] = [canvas.width * scale, canvas.height * scale];
+    const size = painter.size;
+    const scale = scaleOf(size.width, size.height);
+    const [across, high] = [size.width * scale, size.height * scale];
     lines = news.lines.map(({ text, x, y, width, height }) => ({
       text,
       x: x / across,
@@ -715,7 +719,7 @@ function hear(news: ToPage): void {
 /** A screenshot, for the person to say where it is to go. */
 function offer(path: string): void {
   const small = document.createElement("canvas");
-  drawSmall(small, canvas);
+  drawSmall(small, painter);
   set({ isCapturing: false, captured: { path, of: nameOf(now().chosen), small: small.toDataURL() } });
 }
 
@@ -1014,7 +1018,7 @@ canvas.addEventListener("click", (event) => {
 });
 function choosePlace(at: Point): void {
   const line = lineAt(lines, at);
-  const { width, height } = canvas;
+  const { width, height } = painter.size;
   const scale = scaleOf(width, height);
   // The same place that the agent's own tools would name.
   const place = `at ${Math.round(at.x * width * scale)}, ${Math.round(at.y * height * scale)} in its screenshot`;
@@ -1125,7 +1129,7 @@ let said: number | undefined;
 /** In a conversation it is as high as the screen is there, once that is known, and never higher than a chat has room for. */
 function sayHeight(): void {
   if (!root.hasAttribute("data-inline")) return void (said = undefined);
-  if (seen !== undefined) root.style.setProperty("--height", `${device.heightIn(root.clientWidth, canvas)}px`);
+  if (seen !== undefined) root.style.setProperty("--height", `${device.heightIn(root.clientWidth, painter.size)}px`);
   const height = root.offsetHeight;
   if (height === said) return;
   said = height;

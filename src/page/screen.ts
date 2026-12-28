@@ -1,6 +1,7 @@
 import { type FromPage, type ToPage, UNIT, type Watch } from "../messages";
 import { far } from "./far";
 import { type Hearer, near, type Way } from "./near";
+import type { Painter } from "./painter";
 import { type Part, Updates } from "./update";
 
 /** With more of a video than so many waiting to be decoded, the server is to hold back. */
@@ -34,10 +35,10 @@ export const isFar = () => isAway;
 /** Its host says so. */
 export const beFar = () => (isAway = true);
 
-/** Shows a machine's screen on the canvas. */
+/** Shows a machine's screen with this painter. */
 export function watch(
   { address, ticket }: Watch,
-  canvas: HTMLCanvasElement,
+  painter: Painter,
   { onPicture, onNews, onChange, onCursor, onEnd }: Listener,
 ): Watching {
   const stop = new AbortController();
@@ -54,20 +55,20 @@ export function watch(
     if (decoder && decoder.state !== "closed") decoder.close();
   });
 
-  const pen = canvas.getContext("2d", { alpha: false })!;
   let drawn = false;
+  const draw = (picture: VideoFrame | ImageBitmap) => {
+    const before = painter.size;
+    painter.paint(picture);
+    const { width, height } = painter.size;
+    if (!drawn || width !== before.width || height !== before.height) onPicture();
+    drawn = true;
+  };
   const show = async (data: Uint8Array<ArrayBuffer>) => {
     try {
       // The browser finds out itself whether it is a PNG or a JPEG.
       const picture = await createImageBitmap(new Blob([data]));
-      const { width, height } = picture;
       if (signal.aborted) return picture.close();
-      const isOther = canvas.width !== width || canvas.height !== height;
-      if (isOther) Object.assign(canvas, { width, height });
-      pen.drawImage(picture, 0, 0);
-      picture.close();
-      if (isOther || !drawn) onPicture();
-      drawn = true;
+      draw(picture);
     } catch (error) {
       // The next one may be good.
       console.error(error);
@@ -85,13 +86,7 @@ export function watch(
     held = undefined;
     if (!frame) return;
     last = performance.now();
-    const [width, height] = [frame.displayWidth, frame.displayHeight];
-    const isOther = canvas.width !== width || canvas.height !== height;
-    if (isOther) Object.assign(canvas, { width, height });
-    pen.drawImage(frame, 0, 0);
-    frame.close();
-    if (isOther || !drawn) onPicture();
-    drawn = true;
+    draw(frame);
     onChange();
   };
   // Not with `requestAnimationFrame`: Safari halves that in a frame nobody has touched yet.
@@ -153,12 +148,13 @@ export function watch(
     way.seen(1);
   };
   const paint = (part: Ready) => {
+    if ("cursor" in part) return onCursor(cursorOf(part.cursor));
+    const { pen } = painter;
     if ("size" in part) {
-      Object.assign(canvas, part.size);
+      Object.assign(pen.canvas, part.size);
       drawn = false;
       return;
     }
-    if ("cursor" in part) return onCursor(cursorOf(part.cursor));
     const { x, y } = part;
     if ("pixels" in part) pen.putImageData(new ImageData(part.pixels, part.width, part.height), x, y);
     else if ("color" in part) {

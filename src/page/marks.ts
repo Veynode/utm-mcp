@@ -1,5 +1,6 @@
 import type { Line, Point } from "../messages";
 import { placeOf } from "./input";
+import type { Painter } from "./painter";
 
 const COLOR = "#ff453a";
 /** Of a line, to the shorter side of the screen. */
@@ -8,14 +9,14 @@ const THICK = 0.012;
 /** The person draws on the screen. */
 export class Drawing {
   readonly #canvas: HTMLCanvasElement;
-  readonly #below: HTMLCanvasElement;
+  readonly #below: Painter;
   #lines: Point[][] = [];
   /** The one that is being drawn. */
   #line: Point[] | undefined;
   /** The finger that draws it. The palm of the same hand may touch the screen too. */
   #by: number | undefined;
 
-  constructor(canvas: HTMLCanvasElement, below: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, below: Painter) {
     this.#canvas = canvas;
     this.#below = below;
     const add = (event: PointerEvent) => {
@@ -45,7 +46,7 @@ export class Drawing {
   }
 
   open(): void {
-    const { width, height } = this.#below;
+    const { width, height } = this.#below.size;
     Object.assign(this.#canvas, { width, height, hidden: false });
     this.clear();
   }
@@ -69,10 +70,10 @@ export class Drawing {
 
   /** The screen with the lines on it. */
   async picture(isFar: boolean): Promise<Blob> {
-    const { width, height } = this.#below;
+    const { width, height } = this.#below.size;
     const whole = new OffscreenCanvas(width, height);
     const pen = whole.getContext("2d")!;
-    for (const layer of [this.#below, this.#canvas]) pen.drawImage(layer, 0, 0);
+    for (const layer of [this.#below.shown?.image, this.#canvas]) if (layer) pen.drawImage(layer, 0, 0);
     // A phone would send a PNG of a photo for many seconds.
     return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
   }
@@ -103,10 +104,11 @@ export class Drawing {
 const SMALL = 160;
 
 /** The screen, small. */
-export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement): void {
-  const scale = SMALL / Math.max(screen.width, screen.height);
-  Object.assign(small, { width: screen.width * scale, height: screen.height * scale });
-  small.getContext("2d")!.drawImage(screen, 0, 0, small.width, small.height);
+export function drawSmall(small: HTMLCanvasElement, screen: Painter): void {
+  const { width, height } = screen.size;
+  const scale = SMALL / Math.max(width, height);
+  Object.assign(small, { width: width * scale, height: height * scale });
+  if (screen.shown) small.getContext("2d")!.drawImage(screen.shown.image, 0, 0, small.width, small.height);
 }
 
 /** The line of text at a place. */

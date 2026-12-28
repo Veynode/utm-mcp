@@ -163,7 +163,8 @@ main {
   }
 }
 
-#screen > canvas {
+#picture,
+#drawing {
   width: 100%;
   height: 100%;
   outline: none;
@@ -174,13 +175,21 @@ main {
 }
 
 /* The keys go there now. */
-#screen:has(> canvas:focus-visible) {
+#screen:has(> #picture:focus-visible) {
   box-shadow: 0 0 0 2px var(--ring);
 }
 
 /* A finger that passes by in a conversation scrolls that. */
-html[data-inline] #screen > canvas:not(:focus) {
+html[data-inline] :is(#picture, #drawing):not(:focus) {
   touch-action: pan-y;
+}
+
+#picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* A finger on it would never come up again when another one takes its place. */
+  pointer-events: none;
 }
 
 #drawing {
