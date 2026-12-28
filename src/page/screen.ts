@@ -56,6 +56,7 @@ export function watch(
   });
 
   let drawn = false;
+  painter.onGone = () => drawn && end("The picture was lost", true);
   const draw = (picture: VideoFrame | ImageBitmap) => {
     const before = painter.size;
     painter.paint(picture);
