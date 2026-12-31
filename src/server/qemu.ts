@@ -84,7 +84,9 @@ export class Qemu {
     lines.on("error", () => {});
     lines.once("line", (first) => {
       if (first.startsWith('{"QMP"')) {
-        this.#qemu?.destroy();
+        // Any program of this Mac can say that it is QEMU, and would get what is typed. The one that is there stays until
+        // its connection ends, as when the machine is off. QEMU comes again every second.
+        if (this.#qemu) return void socket.destroy();
         this.#qemu = socket;
         socket.on("close", () => this.#qemu === socket && (this.#qemu = undefined));
         socket.write('{"execute":"qmp_capabilities"}\n');

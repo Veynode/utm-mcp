@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 import { version } from "../../package.json";
 import type { Machine } from "../messages";
+import { textOf, withMore } from "./answers";
 import type { Ask, States } from "./helper";
 import { noMac, noUtm } from "./missing";
 import { envOfProgram, findProgram } from "./program";
@@ -51,6 +52,15 @@ async function untilAborted(work: Promise<unknown>, signal: AbortSignal | undefi
 
 export type Answer = CallToolResult;
 export type Options = Pick<RequestOptions, "signal" | "onprogress">;
+
+/** What macOS says when UTM went away in the middle of something. */
+export const explained = (answer: Answer): Answer =>
+  answer.isError && textOf(answer).includes("Connection is invalid")
+    ? withMore(
+        answer,
+        "UTM quit or restarted in the middle of this, and its machines may be off now. Look with get_vm, and start_vm if needed.",
+      )
+    : answer;
 
 /** What it says that did not work is thrown. */
 export function toldBy({ content, structuredContent, isError }: Answer): unknown {
@@ -120,10 +130,12 @@ export class Utm {
       await untilAborted(this.#open(), options.signal);
       const client = await this.#connected();
       // Not `callTool`, which would refuse an answer in words where the tool may also have others.
-      return (await client.request(
-        { method: "tools/call", params: { name, arguments: args } },
-        { timeout: MOST_MS, ...options },
-      )) as Answer;
+      return explained(
+        (await client.request(
+          { method: "tools/call", params: { name, arguments: args } },
+          { timeout: MOST_MS, ...options },
+        )) as Answer,
+      );
     } finally {
       if (vm !== undefined) {
         const left = this.#used.get(vm)! - 1;

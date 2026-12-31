@@ -41,6 +41,7 @@ export class Helper {
   #child: ChildProcess | undefined;
   #waiting: Waiting[] = [];
   #late: ReturnType<typeof setTimeout> | undefined;
+  #isClosed = false;
   readonly #command: string[];
 
   constructor(command = ["/usr/bin/osascript", "-l", "JavaScript", "-e", source]) {
@@ -49,6 +50,7 @@ export class Helper {
 
   readonly ask: Ask = (deed) => {
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    if (this.#isClosed) return promise;
     const child = (this.#child ??= this.#start());
     this.#waiting.push({ resolve, reject });
     if (this.#waiting.length === 1) this.#wait();
@@ -61,7 +63,13 @@ export class Helper {
     return promise;
   };
 
+  /**
+   * For good, as this program ends. What waits, or is asked from now on, is never answered: an error for each would only
+   * be reported as if something had gone wrong.
+   */
   close(): void {
+    this.#isClosed = true;
+    this.#waiting = [];
     clearTimeout(this.#late);
     this.#child?.kill();
   }

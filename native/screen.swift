@@ -19,11 +19,12 @@ let GONE: Int32 = 3
 let MOST: IOSurfaceID = 65_536
 
 func fail(_ why: String) -> Never {
-    FileHandle.standardError.write(Data("\(why)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("\(why)\n".utf8))
     exit(1)
 }
+/// Whoever asked may be gone. The older `write` would end this with a crash report then.
 func give(_ told: Any) {
-    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: told))
+    try? FileHandle.standardOutput.write(contentsOf: JSONSerialization.data(withJSONObject: told))
 }
 func nameOf(_ surface: IOSurfaceRef) -> String {
     IOSurfaceCopyValue(surface, "IOSurfaceName" as CFString) as? String ?? ""

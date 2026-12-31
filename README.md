@@ -55,7 +55,7 @@ UTM gives no video to other programs, but QEMU, which runs the machine, has two 
 - **Linux with a graphics accelerator** (`virtio-gpu-gl`): QEMU draws it with the Mac's graphics chip, into memory that other programs can read. A small program, `native/screen`, makes an H.264 video of that with the Mac's own encoder: about 55 pictures a second, and nothing while nothing changes. The machine keeps its acceleration. No window is needed, and no permission to record the screen. Pointer and keys go to QEMU itself, which connects to this App for them.
 - **All others**: by VNC, about thirty changes a second.
 
-So this App adds what is needed to the additional QEMU arguments of a machine when it, or the agent, starts it. One that was started by UTM itself is shown in pictures, and the page offers to start it again with a live screen. Some seconds after the machine is off, its settings are as they were before.
+So this App adds what is needed to the additional QEMU arguments of a machine when it, or the agent, starts it. One that was started by UTM itself is shown in pictures, and the page offers to start it again with a live screen. Some seconds after the machine is off, its settings are as they were before. That takes this App: when it ends, it does so at once for those that are off, if UTM is open. One that still runs then has them back when the App is used again and sees it off.
 
 - **Any program on this Mac can see and use the machine while it runs.** What it takes is on 127.0.0.1 only, never on the network, but it has no password: the QEMU in UTM is built without that. A machine with something in it that no other program may see is not for this App, or only with `--protect`.
 - With VNC the machine has no graphics acceleration meanwhile. QEMU cannot give both.
@@ -80,13 +80,14 @@ The WebSocket takes a page only with a ticket that it got through its host, and 
 ## Limits
 
 - There is no sound, and of a machine with several displays only the first is shown.
+- The live screen has no password. It is on this Mac only, and any program on it can see and use a machine that runs with it, or, where pointer and keys go to QEMU, come there before QEMU does and get what you type.
 - UTM lets no other program change a disc while the machine runs, take one out, or say which USB devices were connected in its own window. Show UTM's window is for that.
 - A live screen is for apps, not for games. By VNC a photo that moves takes up to 1.5 MB a second. A video on a phone has up to thirty pictures a second.
 - In pictures UTM can click and press keys, and nothing else. Dragging and the wheel work in Windows and macOS only, through utm-mcp, and take a second or two each. Elsewhere scrolling presses Page Up and Page Down, which a terminal may take for something else. There is no hovering.
 - Typing is as on a US keyboard, about ten letters a second, and fifty or more on a live screen. If the machine has another layout, what a phone writes comes out differently. Other scripts can be written in Windows only.
 - Finding controls by name in Linux needs a desktop with accessibility, as Ubuntu, Debian and Fedora have it, and Python. It turns that on where it is off. An app may tell nothing of some of its parts, such as the files in Xfce's file manager. In Wayland, and in apps of GTK 4, a control does not tell where it is, and is pressed without the mouse. Tried with Xfce on X11, with apps of GTK 3 and 4 and Qt 5 and with Firefox. Not yet tried: Wayland.
 - A machine with a graphics accelerator can take a snapshot only while it is off, also with a live screen. That is QEMU's.
-- Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon, and the page in the simulator of an iPhone. Not yet tried: Windows (also with a live screen), machines with macOS, other sizes of the screen, and the page on a real phone.
+- Tried with Ubuntu 24.04 and Xfce, on a Mac with Apple silicon, and the page in the simulator of an iPhone. Windows and macOS machines have been used too, mostly by agents, and have been tried less. Not yet tried: other sizes of the screen, and the page on a real phone.
 
 ## Development
 

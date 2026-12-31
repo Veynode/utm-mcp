@@ -90,3 +90,18 @@ test("does nothing with a pointer that goes elsewhere, and stops typing when it 
   const cut = await run([{ type: "a".repeat(1000) }], true, AbortSignal.timeout(300), vm);
   expect(cut.did.length).toBeLessThan(100);
 });
+
+test("reads the screen once more when reading it failed", async () => {
+  const vnc = await fakeVnc({ isExact: true });
+  closing.push(vnc.close);
+  let times = 0;
+  const utm = {
+    ask: async <Told>() => {
+      if (times++ === 0) throw new Error("e5rtError");
+      return { matches: [at("OK", 500, 400)] } as Told;
+    },
+  };
+  await act(utm, "read-twice", { port: vnc.port, isShared: false }, [{ click: "OK" }], new AbortController().signal);
+  expect(times).toBe(2);
+  expect(vnc.did.find(isButton)).toEqual({ pointer: [500, 400], mask: 1 });
+});

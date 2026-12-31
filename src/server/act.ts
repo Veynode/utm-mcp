@@ -208,7 +208,12 @@ export async function act(
         );
       return { x: wanted[0] / across, y: wanted[1] / high };
     }
-    const found = await utm.ask<{ matches?: Match[] } | undefined>("find_text", { vm, text: wanted, wake: false });
+    const read = () => utm.ask<{ matches?: Match[] } | undefined>("find_text", { vm, text: wanted, wake: false });
+    // Reading the screen fails now and then inside macOS, and works the next time.
+    const found = await read().catch(() => {
+      signal.throwIfAborted();
+      return read();
+    });
     const one = pickText(wanted, found?.matches ?? []);
     return { x: one.centerX / across, y: one.centerY / high };
   };

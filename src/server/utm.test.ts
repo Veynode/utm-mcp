@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 
 import type { Deed } from "./helper";
-import { Utm } from "./utm";
+import { saying, textOf } from "./answers";
+import { explained, Utm } from "./utm";
 
 const machines = { ids: ["a", "b"], names: ["One", "Two"], states: ["stopped", "started"] };
 
@@ -45,4 +46,11 @@ test.if(isHere)("lists what UTM has without utm-mcp, unless that was told to pro
   const limited = setup(["--protect", "Two"]);
   await limited.utm.glance();
   expect(limited.did).toEqual(["states", "list_vms"]);
+});
+
+test("says what a lost connection to UTM means", () => {
+  const lost = { ...saying("UTM: Connection is invalid."), isError: true };
+  expect(textOf(explained(lost))).toContain("UTM quit or restarted");
+  // The same words from inside a machine are its own.
+  expect(explained(saying("Connection is invalid"))).toEqual(saying("Connection is invalid"));
 });

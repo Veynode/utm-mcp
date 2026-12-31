@@ -1,12 +1,14 @@
+import { existsSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import type { Tool } from "@modelcontextprotocol/client";
 
 import { saying, textOf, withMore } from "./answers";
-import { isLinux } from "./elements";
+import { isLinux, isSure, type System } from "./elements";
 import { copyFromGuest, copyToGuest } from "./folders";
 import type { Answer, Options, Utm } from "./utm";
 
 type Given = Record<string, unknown>;
-type Caller = Pick<Utm, "ask" | "call" | "isHurried">;
+type Caller = Pick<Utm, "ask" | "call" | "isHurried" | "known">;
 
 const ACT =
   " With a live screen, which start_vm gives, act does this at once: several steps in one call, answered with a screenshot.";
@@ -31,6 +33,115 @@ const forgotten = (answer: Answer): Answer =>
         "The guest forgot this command, which may have run to its end all the same. Look at what it did, and at /tmp/utm-mcp-*.out in a Linux guest or C:\\Windows\\Temp\\utm-mcp-*.out in Windows, before you run it again.",
       )
     : answer;
+
+/** utm-mcp cannot read what a command wrote while something that it started still writes there. */
+function locked(answer: Answer): Answer {
+  const said = textOf(answer);
+  const folder = /'([^']+?\\utm-mcp-[^'\\]+)\\(?:out|err)' because it is being used by another process/
+    .exec(said)?.[1]
+    ?.replace(/[\r\n]/g, "")
+    .replaceAll("'", "''");
+  if (folder === undefined) return answer;
+  return withMore(
+    answer,
+    `The command did run, so do not run it again just for this: something that it started still holds its output open. Read it with run_command, shell powershell, without as_user:\nGet-Content -LiteralPath '${folder}\\out','${folder}\\err' -Encoding UTF8; "exit code $(Get-Content -LiteralPath '${folder}\\code')"\nAnother time send the output of what stays running to a file.`,
+  );
+}
+
+/** Whether each machine is Windows, by its id, once that was known for sure. */
+let windows = new WeakMap<Caller, Map<string, boolean>>();
+/** One that was not listed yet is kept by its name, which may be another machine's from now on. */
+export const forgetWindows = () => (windows = new WeakMap());
+
+/**
+ * Where no shell is given, utm-mcp asks the guest which system it is, and takes Windows for Linux while the agent does
+ * not answer. So Windows gets its shell from here, which also spares utm-mcp that question.
+ */
+async function run(utm: Caller, given: Given, options: Options): Promise<Answer> {
+  const { vm, shell } = given;
+  if (shell || typeof vm !== "string") return utm.call("run_command", given, options);
+  const known = windows.get(utm) ?? new Map<string, boolean>();
+  windows.set(utm, known);
+  const id = utm.known(vm)?.id ?? vm;
+  let isWindows = known.get(id);
+  if (isWindows === undefined) {
+    // What is wrong with it, run_command says itself.
+    const told = (await utm.ask<System | undefined>("get_vm", { vm }).catch(() => undefined)) ?? {};
+    // Without the agent it goes by how the machine was made, which is good for this once.
+    isWindows = told.guestOS === "windows";
+    if (isSure(told)) known.set(id, isWindows);
+  }
+  const answer = await utm.call("run_command", isWindows ? { ...given, shell: "powershell" } : given, options);
+  // The same question fails at times when the agent is slow, and makes Linux of Windows: ask again the next time.
+  if (answer.isError && !isWindows) known.delete(id);
+  return answer;
+}
+
+const byHand = (answer: Answer): Answer =>
+  answer.isError && textOf(answer).includes("switch didn't show up in System Settings")
+    ? withMore(
+        answer,
+        `What has worked, on macOS 27: run_command with as_user: killall "System Settings"; defaults write -g AppleShowScrollBars -string Always; sleep 2; open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility". If it shows "System & App Protection Override", click + under its list and choose utm-mcp Helper. In the warning that follows, page down by clicking in its scroll bar, click each OK, then "Allow System & App Protection Override", and type the account's password (create_vm told it). Look with screenshot between the steps.`,
+      )
+    : answer;
+
+/** Whether all of a screenshot is black. One that is, is a small PNG of red, green and blue. */
+function isBlack({ content }: Answer): boolean {
+  const image = content.find((part) => part.type === "image");
+  if (image?.mimeType !== "image/png" || image.data.length > 100_000) return false;
+  const png = Buffer.from(image.data, "base64");
+  // Eight bits each, no alpha, not interlaced.
+  if (png[24] !== 8 || png[25] !== 2 || png[28] !== 0) return false;
+  const parts: Buffer[] = [];
+  for (let at = 8; at + 8 <= png.length; at += 12 + png.readUInt32BE(at))
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT")
+      parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  // Each row begins with the kind of its filter. All else of a black one is 0, with any of them.
+  const row = 1 + png.readUInt32BE(16) * 3;
+  return inflateSync(Buffer.concat(parts)).every((byte, at) => byte === 0 || at % row === 0);
+}
+
+async function shot(utm: Caller, given: Given, options: Options): Promise<Answer> {
+  const answer = await utm.call("screenshot", given, options);
+  if (answer.isError || !isBlack(answer)) return answer;
+  const told = await utm.ask<System | undefined>("get_vm", { vm: given.vm }).catch(() => undefined);
+  if (told?.guestOS !== "macos") return answer;
+  return withMore(
+    answer,
+    "The screen is all black. In a macOS VM that may be its display asleep, or UTM not drawing it, and a restart has not always helped. See with run_command or find_elements how the guest is, and if it stays black ask the person to open its window in UTM.",
+  );
+}
+
+/** A mount point in /Volumes on a disk that is not there cannot be made, and utm-mcp finds out only once the guest shares. */
+async function share(utm: Caller, given: Given, options: Options): Promise<Answer> {
+  const { mount_point } = given;
+  const disk = typeof mount_point === "string" ? /^\/Volumes\/[^/]+/.exec(mount_point)?.[0] : undefined;
+  if (disk === undefined || existsSync(disk)) return utm.call("share_folder", given, options);
+  const why = `${disk} does not exist, and nothing can be made in /Volumes. Leave mount_point out, which mounts it in /Volumes under the VM's name, or give an empty or new folder elsewhere. Nothing was shared.`;
+  return { ...saying(why), isError: true };
+}
+
+/** One key by itself is taken too, and a list that was written as text. */
+const takesOne = (schema: Tool["inputSchema"]): Tool["inputSchema"] => ({
+  ...schema,
+  properties: {
+    ...schema.properties,
+    keys: {
+      description: "Combinations to press one after another, each like ctrl+c. Or one by itself.",
+      anyOf: [{ type: "array", items: { type: "string" } }, { type: "string" }],
+    },
+  },
+});
+function listed(keys: unknown): unknown {
+  if (typeof keys !== "string") return keys;
+  try {
+    const all: unknown = JSON.parse(keys);
+    if (Array.isArray(all)) return all;
+  } catch {
+    // It is a key.
+  }
+  return [keys];
+}
 
 /** So long for a guest that starts. Without its guest tools it would never answer. */
 const GUEST_SECONDS = 120;
@@ -78,6 +189,8 @@ type Passed = {
   /** What is said of it besides what utm-mcp says, with a space first. */
   more?: string;
   annotations?: Tool["annotations"];
+  /** What it takes, where that is not what utm-mcp takes. */
+  takes?: (schema: Tool["inputSchema"]) => Tool["inputSchema"];
   /** What becomes of its answer. */
   turned?: (answer: Answer) => Answer;
   instead?: (utm: Caller, given: Given, options: Options) => Promise<Answer>;
@@ -87,11 +200,18 @@ type Passed = {
 export const PASSED: Record<string, Passed> = {
   click: { more: ACT },
   type_text: { more: ACT },
-  press_keys: { more: ACT },
-  mouse: { more: `${ACT} In Linux too.` },
-  screenshot: { more: " Not needed after act, which answers with one." },
+  press_keys: {
+    more: ACT,
+    takes: takesOne,
+    instead: (utm, given, options) => utm.call("press_keys", { ...given, keys: listed(given.keys) }, options),
+  },
+  mouse: { more: `${ACT} In Linux too.`, turned: byHand },
+  find_elements: { turned: byHand },
+  click_element: { turned: byHand },
+  screenshot: { more: " Not needed after act, which answers with one.", instead: shot },
+  share_folder: { instead: share },
   start_vm: {
-    more: " It gets a live screen for show_vm and act. Linux keeps its 3D acceleration with that, and others have none meanwhile. Its own settings are back once it is off.",
+    more: " It gets a live screen for show_vm and act. Linux keeps its 3D acceleration with that, and others have none meanwhile. Its own settings are back once it is off. A macOS machine never has a live screen.",
   },
   create_vm: {
     more: " A new Linux machine is started once more at the end, to give it a live screen for show_vm and act.",
@@ -103,7 +223,7 @@ export const PASSED: Record<string, Passed> = {
   copy_from_guest: { more: SPEED, instead: copyFromGuest },
   run_command: {
     more: " With as_user there is no pid: give wait_seconds for the whole job, up to 1800.",
-    turned: (answer) => forgotten(followed(answer)),
+    instead: async (utm, given, options) => forgotten(locked(followed(await run(utm, given, options)))),
   },
   // It only waits for a result, and beside others then: a client has those that change something wait for each other.
   check_command: { annotations: { readOnlyHint: true, openWorldHint: false }, turned: forgotten },

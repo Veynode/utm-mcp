@@ -32,7 +32,7 @@ import { choose, Extras } from "./extras";
 import type { Ask } from "./helper";
 import type { Live } from "./live";
 import { MissingError } from "./missing";
-import { PASSED } from "./passed";
+import { forgetWindows, PASSED } from "./passed";
 import type { Screens } from "./screens";
 import { settingsOf, wayOf } from "./settings";
 import { unseen } from "./unseen";
@@ -76,8 +76,13 @@ const ON = new Set(["started", "starting", "resuming"]);
 const SOON_MS = 60;
 /** A client waits for the first answer, and utm-mcp is there at once or not at all. */
 const START_MS = 5000;
+/** So long after the boot key the Windows installer is up, or else the firmware's shell. */
+const BOOT_MS = 20_000;
+/** After these the Mac may have one more machine to carry. */
+const CROWDING = new Set(["start_vm", "create_vm", "clone_vm"]);
 
 const INSTRUCTIONS = [
+  "Start and use virtual machines with these tools, not through UTM's own window, computer use, utmctl or osascript. A Windows or Linux one that was started another way has no live screen for act until stop_vm and start_vm.",
   "The person can see and use a virtual machine here too: show_vm opens its screen beside the conversation. Call it when you begin to work on the screen of one, so that they can follow and help. They may do something there meanwhile, so look before you click.",
   "To use a machine's screen call act: click, type, press, drag, scroll, several steps in one call, answered with a screenshot, in Windows and Linux. It needs the live screen that start_vm gives. click, type_text, press_keys and mouse are for machines without one, such as those with macOS.",
   "find_elements and click_element work in Linux desktops too. Calls in one message may run one after the other: begin long commands with wait_seconds 0 and get their results with check_command.",
@@ -124,6 +129,7 @@ export async function utmServer(
   ask: Ask,
   page: () => Promise<string>,
   eyes: Pick<Eyes, "find">,
+  bootMs = BOOT_MS,
 ): Promise<McpServer> {
   const late = sleep(START_MS, undefined, { ref: false });
   // Without it the page still opens, and says what is missing.
@@ -177,7 +183,7 @@ export async function utmServer(
     mayAct = ACTING.every((name) => tools.some((tool) => tool.name === name));
     if (mayAct) registerAct();
     for (const { name, title, description, inputSchema, annotations } of tools) {
-      const { more = "", turned, instead, ...passed } = PASSED[name] ?? {};
+      const { more = "", takes, turned, instead, ...passed } = PASSED[name] ?? {};
       const told = passed.annotations ?? annotations;
       server.registerTool(
         name,
@@ -185,7 +191,9 @@ export async function utmServer(
           ...(title !== undefined && { title }),
           ...(description !== undefined && { description: description + more + (ELEMENTS[name] ?? "") }),
           ...(told !== undefined && { annotations: told }),
-          inputSchema: fromJsonSchema<Record<string, unknown>>(inputSchema as JsonSchemaType),
+          inputSchema: fromJsonSchema<Record<string, unknown>>(
+            (takes ? takes(inputSchema) : inputSchema) as JsonSchemaType,
+          ),
         },
         async (given, { mcpReq }) => {
           const busy = typeof given.vm === "string" ? utm.known(given.vm) : undefined;
@@ -207,16 +215,24 @@ export async function utmServer(
             const doIt = () => utm.call(name, given, options);
             const [named, everyMs] = starting[name] ?? [];
             const wanted = named !== undefined && given[named];
+            let done: CallToolResult;
             if (typeof wanted === "string")
-              return await unseen(ask, wanted, everyMs!, () => {
+              done = await unseen(ask, wanted, everyMs!, () => {
                 if (name === "start_vm") return start(wanted, given.disposable === true, doIt);
                 return name === "create_vm" ? create(wanted, doIt, options) : doIt();
               });
-            const done = await doIt();
-            return turned ? turned(done) : done;
+            else {
+              const answered = await doIt();
+              done = turned ? turned(answered) : answered;
+            }
+            // A clone does not run yet, so its source counts among the others.
+            return CROWDING.has(name) ? await crowded(done, name === "clone_vm" ? undefined : wanted) : done;
           } finally {
             if (isWhole) theirs.splice(theirs.indexOf(busy.id), 1);
-            if (NAMING.has(name)) forgetSystems();
+            if (NAMING.has(name)) {
+              forgetSystems();
+              forgetWindows();
+            }
             if (ENDING.has(name) || LISTING.has(name)) void look(ENDING.has(name) ? given.vm : undefined);
             screens.hurry();
           }
@@ -244,10 +260,30 @@ export async function utmServer(
     else passing.delete(one.id);
     return done;
   }
+  /** Each takes much of the Mac, so whoever starts or makes one hears of the others that run. */
+  async function crowded(done: CallToolResult, self: unknown): Promise<CallToolResult> {
+    if (done.isError) return done;
+    const all = await utm.machines().catch(() => []);
+    const others = all.filter((one) => ON.has(one.status) && !(typeof self === "string" && isSame(self)(one)));
+    if (others.length === 0) return done;
+    const names = others.map((one) => one.name).join(", ");
+    return withMore(
+      done,
+      `Also running on this Mac: ${names}. Each takes much of it: stop_vm those that you started and no longer need, and leave the others to whoever uses them.`,
+    );
+  }
   /** A new one starts by itself. Once all in it is set up, it is started again with a live screen. */
   async function create(name: string, doIt: () => Promise<CallToolResult>, options: Options): Promise<CallToolResult> {
     live.leave(name);
     const done = await doIt();
+    // It says so without an error when the key was pressed, whether or not the firmware took it.
+    if (!done.isError && textOf(done).includes("so Windows is installing by itself"))
+      return installing(name, done, options);
+    if (done.isError && textOf(done).includes("doesn't match Apple's SHA-1"))
+      return withMore(
+        done,
+        "Do not just try again, which downloads all of it once more. Download the .ipsw yourself (curl -L -C - goes on where it broke off), compare `shasum` of it with Apple's SHA-1, and call create_vm with ipsw set to that file.",
+      );
     // Else a system is installed in it, or its packages are, and it is not to be disturbed.
     if (done.isError || !/It's running and set up after \d+s/.test(textOf(done))) return done;
     // That takes a minute or two more, which whoever calls may not have.
@@ -255,7 +291,8 @@ export async function utmServer(
       return withMore(done, "It has no live screen yet, for act and show_vm: stop_vm and then start_vm give it one.");
     try {
       const one = (await utm.machines()).find(isSame(name));
-      if (one?.status !== "started") return done;
+      // Apple's virtualization has no live screen to give.
+      if (one?.status !== "started" || one.backend !== "qemu") return done;
       await restart(one.id);
       const given = { vm: one.id, until: "agent", wait_seconds: AGENT_SECONDS };
       const { isError } = await utm.call("wait_for_vm", given, options);
@@ -271,6 +308,30 @@ export async function utmServer(
         `Then it was to start once more, for a live screen, and that did not work: ${why}\nLook with get_vm whether it runs, and start it with start_vm if it does not.`,
       );
     }
+  }
+  /** Windows is left alone while it installs, after one look whether it does. */
+  async function installing(name: string, done: CallToolResult, { signal }: Options): Promise<CallToolResult> {
+    // Whoever is in a hurry looks by itself.
+    if (!utm.isHurried)
+      try {
+        await sleep(bootMs, undefined, { signal });
+        const found = await utm.ask<{ matches?: { text: string; line?: string }[] } | undefined>(
+          "find_text",
+          { vm: name, text: "Shell", wake: false },
+          signal ? { signal } : {},
+        );
+        if (found?.matches?.some(({ text, line = text }) => /UEFI|Shell>|startup\.nsh/i.test(line)))
+          return withMore(
+            done,
+            `But its screen shows the UEFI shell now: the boot key was not taken, and nothing is being installed. stop_vm with method force, then start_vm and at once press_keys ["enter"] a few times, without looking in between: 'Press any key to boot from CD or DVD' shows only for a few seconds.`,
+          );
+      } catch (error) {
+        console.error(error);
+      }
+    return withMore(
+      done,
+      "While it installs it has no live screen, so act does not work: do not stop or restart it for that, screenshot and find_text show it. Look once more after a minute that it is not in the UEFI shell, and wait in pieces, such as wait_for_vm until agent with wait_seconds 300. Once the agent answers, stop_vm and start_vm give it a live screen.",
+    );
   }
   const restart = async (vm: string) => {
     const isPassing = passing.has(vm);
@@ -295,11 +356,15 @@ export async function utmServer(
         const one = (await utm.ready()).find(isSame(vm));
         if (!one) throw new Error(`There is no virtual machine ${vm}`);
         if (one.protected) throw new Error(`${one.name} is protected: it can only be looked at`);
+        if (one.backend !== "qemu")
+          throw new Error(
+            `${one.name} runs on Apple's virtualization, as macOS does, which never has a live screen: act does not work with it, and a restart will not change that. Use click, mouse, find_elements, type_text and press_keys`,
+          );
         if (one.status !== "started") throw new Error(`${one.name} does not run: start_vm starts it`);
         const way = wayOf(await settingsOf(ask, one.id));
         if (!way)
           throw new Error(
-            `${one.name} was started without a live screen. The person can start it again with one in show_vm, or you with stop_vm and start_vm. Until then: click, type_text, press_keys`,
+            `${one.name} was started without a live screen. The person can start it again with one in show_vm, or you with stop_vm and start_vm. Until then: click, type_text, press_keys. If a system is being installed in it, do not stop it: it has no live screen until that is done`,
           );
         current = one.id;
         const { signal } = mcpReq;

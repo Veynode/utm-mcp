@@ -2,7 +2,7 @@ import { expect, jest, test } from "bun:test";
 
 import type { Machine } from "../messages";
 import type { Deed } from "./helper";
-import { Live } from "./live";
+import { holdSettings, Live } from "./live";
 import { type Settings, wayOf } from "./settings";
 
 const portOf = (settings: Settings) => wayOf(settings)?.port;
@@ -16,6 +16,7 @@ function setup(one: Machine, states: string[] = [], stop: () => Promise<unknown>
   const written: Settings[] = [];
   const deeds: string[] = [];
   const utm = { isOpen: true };
+  const slept: (() => void)[] = [];
   let [settings, now] = [OWN, 0];
   const live = new Live(
     { ready: async () => [one], isUsed: () => false, ask: async <Told>() => (await stop()) as Told },
@@ -25,9 +26,9 @@ function setup(one: Machine, states: string[] = [], stop: () => Promise<unknown>
       return deed.do === "status" ? (states.length > 1 ? states.shift() : states[0]) : settings;
     },
     async (_, after) => void written.push((settings = after)),
-    { now: () => now, sleep: async (ms) => void (now += ms) },
+    { now: () => now, sleep: async (ms) => (slept.shift()?.(), void (now += ms)) },
   );
-  return { live, written, deeds, utm };
+  return { live, written, deeds, utm, slept };
 }
 
 test("a machine starts with a live screen, and as it was where that does not work", async () => {
@@ -161,5 +162,88 @@ test("looks also at one that ran when it was first seen", async () => {
     expect(deeds).toEqual(["isOpen", "status", "settings"]);
   } finally {
     jest.useRealTimers();
+  }
+});
+
+test("when it ends, those that are off have their settings back at once, and UTM is not opened for that", async () => {
+  const states = ["stopped"];
+  const { live, written, deeds, utm } = setup(machine, states);
+  await live.start("1", async () => answer(false));
+  utm.isOpen = false;
+  deeds.length = 0;
+  await live.end();
+  expect(deeds).toEqual(["isOpen"]);
+  utm.isOpen = true;
+  states[0] = "started";
+  await live.end();
+  expect(written).toHaveLength(1);
+  states[0] = "stopped";
+  await live.end();
+  expect(written.at(-1)).toEqual(OWN);
+});
+
+test("leaves the settings of one that another of these programs starts just now", async () => {
+  const { live, written, slept } = setup(machine, ["stopped"]);
+  await live.start("1", async () => {
+    // Also this one itself, when it ends meanwhile.
+    await live.end();
+    expect(holdSettings("1")).toBeUndefined();
+    return answer(false);
+  });
+  expect(written).toHaveLength(1);
+  const release = holdSettings("1")!;
+  await live.end();
+  expect(written).toHaveLength(1);
+  // A start waits until the other one is done.
+  slept.push(release);
+  await live.start("1", async () => answer(false));
+  expect(written).toHaveLength(2);
+});
+
+test("when it ends, looks twice whether one is off, and gives up on one that another start holds for long", async () => {
+  const states = ["stopped"];
+  const { live, written } = setup(machine, states);
+  await live.start("1", async () => answer(false));
+  // It is off only for a moment.
+  states.splice(0, 1, "stopped", "started");
+  await live.end();
+  expect(written).toHaveLength(1);
+  const release = holdSettings("1")!;
+  try {
+    await expect(live.start("1", async () => answer(false))).rejects.toThrow("Another chat");
+  } finally {
+    release();
+  }
+});
+
+test("when it ends, one that was deleted takes no time and is not reported", async () => {
+  const told = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const deeds: string[] = [];
+    let [isThere, slept, settings] = [true, 0, OWN];
+    const live = new Live(
+      { ready: async () => [machine], isUsed: () => false, ask: async <Told>() => undefined as Told },
+      async (deed: Deed) => {
+        deeds.push(deed.do);
+        if (deed.do === "isOpen") return true;
+        if (deed.do === "states") return { ids: [], names: [], states: [] };
+        if (!isThere) throw new Error("Can't get object.");
+        return deed.do === "status" ? "stopped" : settings;
+      },
+      async (_, after) => void (settings = after),
+      { now: () => 0, sleep: async (ms) => void (slept += ms) },
+    );
+    await live.start("1", async () => answer(false));
+    isThere = false;
+    deeds.length = 0;
+    await live.end();
+    expect(deeds).toEqual(["isOpen", "status", "states"]);
+    expect(slept).toBe(0);
+    // Nor is it looked for once more.
+    await live.end();
+    expect(deeds).toHaveLength(3);
+    expect(told).not.toHaveBeenCalled();
+  } finally {
+    told.mockRestore();
   }
 });

@@ -77,6 +77,23 @@ test("turns away a web page, and lets nobody tell QEMU more than pointer and key
   expect(qemu.told.join()).not.toContain("quit");
 });
 
+test("one that comes while QEMU is there does not take its place, and may once it is gone", async () => {
+  const at = port++;
+  const server = qemuOf(at);
+  const first = connect(at, "127.0.0.1", () => first.write('{"QMP": {}}\n'));
+  closing.push(() => first.destroy());
+  expect(await server.ready()).toBe(true);
+  const second = fakeQemu(at);
+  await until(() => second.ended() > 1);
+  expect(server.isThere).toBe(true);
+  expect(second.told).toEqual([]);
+  // As after the machine was off.
+  first.destroy();
+  await until(() => second.told.length > 0);
+  server.input([move]);
+  await until(() => inputs(second.told).length === 1);
+});
+
 test("says so where QEMU does not come", async () => {
   expect(await qemuOf(port++).ready(50)).toBe(false);
 });

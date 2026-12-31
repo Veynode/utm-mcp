@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import type { Machine } from "../messages";
@@ -65,7 +66,7 @@ async function setup(said: Said = () => undefined, names = [...ACTING, "start_vm
     wrote.push(wayOf(after) !== undefined);
   });
   const screens = { hurry: () => {}, forget: () => {}, ticket: async () => ({ ticket: "t" }) } as unknown as Screens;
-  const server = await utmServer(utm, screens, live, ask, async () => "", { find: async () => undefined });
+  const server = await utmServer(utm, screens, live, ask, async () => "", { find: async () => undefined }, 0);
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await Promise.all([server.connect(theirs), client.connect(ours)]);
@@ -253,4 +254,177 @@ test("a machine is paused, and nothing is put into one that is protected", async
     const { isError, text } = await use("change", { id: ID, change });
     expect([isError, text]).toEqual([true, "Ubuntu is protected: it can only be looked at"]);
   }
+});
+
+const MAC = { ...saying(""), structuredContent: { guestOS: "macos" } };
+
+test("tells that one on Apple's virtualization never has a live screen", async () => {
+  const { one, calls, use } = await setup();
+  Object.assign(one, { backend: "apple", status: "started" });
+  const { isError, text } = await use("act", { vm: "Ubuntu", steps: [{ wait: 0 }] });
+  expect([isError, text]).toEqual([true, expect.stringContaining("a restart will not change that")]);
+  expect(calls).toEqual([]);
+});
+
+test("a new macOS machine is not started once more", async () => {
+  const ready = "It's running and set up after 900s.";
+  const { one, calls, use } = await setup((name) => (name === "create_vm" ? ready : undefined), ["create_vm"]);
+  Object.assign(one, { backend: "apple", status: "started" });
+  expect((await use("create_vm", { name: "Ubuntu" })).text).toBe(ready);
+  expect(calls).toEqual(["create_vm"]);
+});
+
+test("looks once whether Windows installs or sits in the firmware's shell", async () => {
+  const made = "It's started and the boot key was pressed, so Windows is installing by itself.";
+  let line = "Setup is starting";
+  const { use } = await setup(
+    (name) => {
+      if (name === "create_vm") return made;
+      if (name === "find_text") return { ...saying(""), structuredContent: { matches: [{ text: "Shell", line }] } };
+      return undefined;
+    },
+    ["create_vm"],
+  );
+  expect((await use("create_vm", { name: "Win" })).text).toContain("do not stop or restart it");
+  line = "UEFI Interactive Shell v2.2";
+  expect((await use("create_vm", { name: "Win" })).text).toContain("the boot key was not taken");
+});
+
+test("names the others that run when one more is started or cloned", async () => {
+  const { use, one } = await setup(undefined, ["start_vm", "clone_vm"]);
+  expect((await use("start_vm", { vm: "Ubuntu" })).text).toBe("Done");
+  expect(one.status).toBe("started");
+  expect((await use("clone_vm", { vm: "Ubuntu", name: "Two" })).text).toContain("Also running on this Mac: Ubuntu.");
+});
+
+test("takes one key for press_keys, and a list written as text", async () => {
+  const given: unknown[] = [];
+  const { use } = await setup(
+    (name, one) => {
+      if (name === "press_keys") given.push(one.keys);
+      return undefined;
+    },
+    ["press_keys"],
+  );
+  for (const keys of ["win+d", '["a","b"]', "[", ["enter"]]) await use("press_keys", { vm: "Ubuntu", keys });
+  expect(given).toEqual([["win+d"], ["a", "b"], ["["], ["enter"]]);
+});
+
+/** A guest that `get_vm` tells of, and the shells that run_command then got. */
+async function shells(told: { guestOS: string; agent: boolean }, fails = false) {
+  const given: unknown[] = [];
+  let asked = 0;
+  const { use } = await setup(
+    (name, one) => {
+      if (name === "get_vm") {
+        asked++;
+        return { ...saying(""), structuredContent: { ...told } };
+      }
+      if (name !== "run_command") return undefined;
+      given.push(one.shell);
+      return { ...saying("Exit code: 0"), isError: fails };
+    },
+    ["run_command"],
+  );
+  const run = (more = {}) => use("run_command", { vm: "Ubuntu", ...more });
+  return { told, run, given, asked: () => asked };
+}
+
+test("gives Windows its shell, and asks once which system a machine is", async () => {
+  const { told, run, given, asked } = await shells({ guestOS: "windows", agent: true });
+  await run();
+  told.agent = false;
+  await run({ as_user: true });
+  await run({ shell: "cmd" });
+  expect(given).toEqual(["powershell", "powershell", "cmd"]);
+  expect(asked()).toBe(1);
+});
+
+test("asks again which system a name is once a machine was deleted", async () => {
+  const told = { guestOS: "windows", agent: true };
+  const given: unknown[] = [];
+  const { use } = await setup(
+    (name, one) => {
+      if (name === "get_vm") return { ...saying(""), structuredContent: { ...told } };
+      if (name === "run_command") given.push(one.shell);
+      return undefined;
+    },
+    ["run_command", "delete_vm"],
+  );
+  await use("run_command", { vm: "New" });
+  await use("delete_vm", { vm: "New" });
+  told.guestOS = "linux";
+  await use("run_command", { vm: "New" });
+  expect(given).toEqual(["powershell", undefined]);
+});
+
+test("takes Windows from how it was made while the agent is silent, and asks again", async () => {
+  const { run, given, asked } = await shells({ guestOS: "windows", agent: false });
+  await run();
+  await run();
+  expect(given).toEqual(["powershell", "powershell"]);
+  expect(asked()).toBe(2);
+});
+
+test("leaves the shell of Linux to utm-mcp, and asks again after an error", async () => {
+  const linux = await shells({ guestOS: "linux", agent: true });
+  await linux.run();
+  await linux.run();
+  expect(linux.given).toEqual([undefined, undefined]);
+  expect(linux.asked()).toBe(1);
+  const failing = await shells({ guestOS: "linux", agent: true }, true);
+  await failing.run();
+  await failing.run();
+  expect(failing.asked()).toBe(2);
+  expect(failing.given).toHaveLength(2);
+});
+
+test("tells that a command did run whose output is still held open", async () => {
+  const said = `Exit code: 1\n\nstderr:\nException calling "ReadAllText": "The process cannot access the file \n'C:\\Users\\a\\Temp\\utm-mcp-5ac\\out' because it is being used by another process."`;
+  const { use } = await setup(() => said, ["run_command"]);
+  const { text } = await use("run_command", { vm: "Ubuntu" });
+  expect(text).toContain("The command did run");
+  expect(text).toContain("Get-Content -LiteralPath 'C:\\Users\\a\\Temp\\utm-mcp-5ac\\out'");
+});
+
+test("notes a black screen of a macOS machine, and of no other", async () => {
+  const png = (pixel: number) => {
+    const chunk = (type: string, data: Buffer) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(data.length);
+      head.write(type, 4, "latin1");
+      return Buffer.concat([head, data, Buffer.alloc(4)]);
+    };
+    const size = Buffer.from([0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    const rows = deflateSync(Buffer.from([0, 0, 0, 0, pixel, 0, 0]));
+    const all = [Buffer.alloc(8), chunk("IHDR", size), chunk("IDAT", rows)];
+    return Buffer.concat(all).toString("base64");
+  };
+  let data = png(0);
+  let system = MAC;
+  const { use } = await setup(
+    (name) => {
+      if (name === "get_vm") return system;
+      return name === "screenshot" ? { content: [{ type: "image", data, mimeType: "image/png" }] } : undefined;
+    },
+    ["screenshot"],
+  );
+  const note = async () => (await use("screenshot", { vm: "Ubuntu" })).text;
+  expect(await note()).toContain("all black");
+  data = png(1);
+  expect(await note()).toBe("");
+  [data, system] = [png(0), { ...saying(""), structuredContent: { guestOS: "windows" } }];
+  expect(await note()).toBe("");
+});
+
+test("shares nothing where it cannot be mounted, and tells what worked where a switch did not show", async () => {
+  const why = "utm-mcp Helper needs Accessibility permission, but its switch didn't show up in System Settings. ";
+  const { calls, use } = await setup(
+    (name) => (name === "mouse" ? { ...saying(why), isError: true } : undefined),
+    ["share_folder", "mouse"],
+  );
+  const refused = await use("share_folder", { vm: "Ubuntu", mount_point: "/Volumes/no-such-disk-here/x" });
+  expect([refused.isError, calls]).toEqual([true, []]);
+  expect((await use("share_folder", { vm: "Ubuntu" })).isError).toBe(false);
+  expect((await use("mouse", { vm: "Ubuntu" })).text).toContain("AppleShowScrollBars");
 });
