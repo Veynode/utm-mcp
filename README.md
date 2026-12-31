@@ -1,5 +1,7 @@
 <h1><img src="https://raw.githubusercontent.com/Veynode/utm-mcp/main/docs/card.webp" width="100%" alt="UTM virtual machines"></h1>
 
+[![Veynode/utm-mcp MCP server](https://glama.ai/mcp/servers/Veynode/utm-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Veynode/utm-mcp)
+
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows the [UTM](https://mac.getutm.app) virtual machines of your Mac beside a chat. See one, click and type in it, roll it back, and point out to the agent what you mean. The agent can use it too: it makes machines, runs commands, reads the screen and clicks by itself.
 
 The agent's part is [utm-mcp](https://github.com/RossNicholson/utm-mcp) by Ross Nicholson, which this App starts and passes on whole. This App adds the screen for you.
