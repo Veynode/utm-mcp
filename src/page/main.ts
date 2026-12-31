@@ -22,9 +22,9 @@ import {
 import { quoted } from "../quoted";
 import { Device } from "./device";
 import { Hand } from "./hand";
-import { call, connect, note, notify, putInChat, ToolError } from "./host";
+import { addPicture, call, connect, note, notify, putInChat, takesPictures, ToolError } from "./host";
 import { listen, placeOf } from "./input";
-import { Drawing, drawSmall, lineAt } from "./marks";
+import { Drawing, drawSmall, lineAt, pictureOf } from "./marks";
 import { Pad } from "./pad";
 import { Painter } from "./painter";
 import { beFar, isFar, type Watching, watch } from "./screen";
@@ -720,13 +720,18 @@ function hear(news: ToPage): void {
 function offer(path: string): void {
   const small = document.createElement("canvas");
   drawSmall(small, painter);
-  set({ isCapturing: false, captured: { path, of: nameOf(now().chosen), small: small.toDataURL() } });
+  const picture = takesPictures() && painter.shown ? pictureOf(painter, isFar()) : undefined;
+  // Whoever adds it to the chat hears of it.
+  picture?.catch(() => {});
+  set({ isCapturing: false, captured: { path, of: nameOf(now().chosen), small: small.toDataURL(), picture } });
 }
 
 const nameOf = (machine: Machine | undefined) => `the virtual machine ${machine?.name ?? ""}`.trim();
 
-function tellAgent(text: string): void {
-  note(text).then(
+const tellAgent = (text: string): void => add(note(text));
+
+function add(adding: Promise<unknown>): void {
+  adding.then(
     () => toast.success("Added to the chat"),
     (error) => complain(messageOf(error)),
   );
@@ -936,7 +941,11 @@ const actions: Actions = {
   give() {
     const { captured } = now();
     set({ captured: undefined });
-    if (captured) tellAgent(`The person made a screenshot of ${captured.of}. It is in ${captured.path}`);
+    if (!captured) return;
+    const about = `The person made a screenshot of ${captured.of}. It is in ${captured.path}`;
+    // Where the picture is not taken, the agent still hears where it is.
+    if (captured.picture) add(captured.picture.then((picture) => addPicture(picture, about)).catch(() => note(about)));
+    else tellAgent(about);
   },
   keep() {
     if (!watching) return void toast.error("The virtual machine is not connected");
@@ -984,8 +993,18 @@ async function giveDrawing(): Promise<void> {
   // The mode ends at once: a second press would give it again, and another machine may be shown before it is made.
   const to = watching;
   const picture = drawing.picture(isFar());
+  const about = `The person drew on a picture of the screen of ${nameOf(now().chosen)}: the lines on it are theirs, not the machine's.`;
   setMode("use");
-  to?.send(await picture);
+  const made = await picture;
+  if (!takesPictures()) {
+    to?.send(made);
+    return;
+  }
+  // One that is not taken is saved on the Mac instead, and the agent hears where.
+  await addPicture(made, about).then(
+    () => toast.success("Added to the chat"),
+    () => to?.send(made),
+  );
 }
 
 /** Marks a line of text, and says what it is. */
@@ -1045,10 +1064,12 @@ const AWAY_MS = 1000;
 let leaving: ReturnType<typeof setTimeout> | undefined;
 let isAway = false;
 let isThere = true;
+/** Veynode says so when another of its pages lies over this one, which a browser does not tell. */
+let isShown = true;
 const see = () => {
   clearTimeout(leaving);
   // On a phone somebody's data would go on being used. Elsewhere a window may only be covered by another.
-  if (!isThere || (document.hidden && isFar())) {
+  if (!isThere || ((document.hidden || !isShown) && isFar())) {
     leaving = setTimeout(() => {
       isAway = true;
       stop();
@@ -1069,7 +1090,7 @@ document.addEventListener("visibilitychange", see);
 addEventListener("online", () => {
   const { words } = now();
   const isStuck = words?.kind === "failed" || words?.title === CONNECTING;
-  if (!isFar() || document.hidden || !isThere || !isStuck) return;
+  if (!isFar() || document.hidden || !isThere || !isShown || !isStuck) return;
   lostAt = undefined;
   void show();
 });
@@ -1086,6 +1107,7 @@ isDark.addEventListener("change", followSystem);
 
 type Context = {
   "veynode/field-middle"?: number;
+  "veynode/shown"?: boolean;
   theme?: string;
   displayMode?: string;
   platform?: string;
@@ -1093,9 +1115,14 @@ type Context = {
   safeAreaInsets?: Record<string, number>;
 };
 const ready = connect({
-  onContext: ({ theme, platform, displayMode, styles, safeAreaInsets, "veynode/field-middle": middle }: Context) => {
+  onContext: ({ theme, platform, displayMode, styles, safeAreaInsets, ...own }: Context) => {
+    const { "veynode/field-middle": middle, "veynode/shown": shown } = own;
     if (middle !== undefined) holdAt(middle);
     if (platform === "mobile") beFar();
+    if (shown !== undefined) {
+      isShown = shown;
+      see();
+    }
     if (theme) root.style.colorScheme = theme;
     if (theme === "light" || theme === "dark") {
       isDark.removeEventListener("change", followSystem);

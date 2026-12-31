@@ -19,8 +19,8 @@ export type Words = {
 /** What cannot be taken back is asked for once more. `isCalm`: nothing is lost by it. */
 export type Question = { title: string; text: string; label: string; isCalm?: boolean; run: () => void };
 
-/** `small`: a `data:` address of what is seen of it. */
-export type Captured = { path: string; of: string; small: string };
+/** `small`: a `data:` address of what is seen of it. `picture`: all of it, where the chat takes one. */
+export type Captured = { path: string; of: string; small: string; picture?: Promise<Blob> | undefined };
 
 /** What the rows around the screen show. */
 export type State = {

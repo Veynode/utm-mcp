@@ -193,8 +193,8 @@ export function listen(
 
   canvas.addEventListener("pointerup", (event) => {
     pinch = undefined;
-    // One that was pressed is let go, whatever is used by now.
-    if (!fingers.delete(event.pointerId) && isLive()) return use(event);
+    // One that was pressed is let go, whatever is used by now. One that only chose something moves no pointer there.
+    if (!fingers.delete(event.pointerId) && isLive() && (pressed || isUsed())) return use(event);
     if (press?.id !== event.pointerId) return;
     const { at, begin, button, isFinger, isMoving, isLong } = press;
     forget();
